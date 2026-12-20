@@ -1,0 +1,122 @@
+# Reusable first steps of a release that starts from a tag.
+#
+# Call it from a workflow that runs when a version tag is pushed:
+#
+#   on:
+#     push:
+#       tags: ['v*']
+#
+#   permissions:
+#     contents: write
+#
+#   jobs:
+#     release:
+#       uses: ./.github/workflows/flutter-release.yml
+#
+# This file asks for no permissions of its own, so the caller decides:
+# creating the release needs `contents: write`, a dry run only reads.
+name: Flutter release
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Directory of the pubspec.yaml and CHANGELOG.md to release.
+        type: string
+        default: .
+      tag:
+        description: Tag to release. Empty means the tag that started the run.
+        type: string
+        default: ''
+      dry-run:
+        description: Check and write the release notes, but create nothing. Without a tag, the pubspec version is used.
+        type: boolean
+        default: false
+      ci-tools-directory:
+        description: Where tool/ci_tools of this template lives in the calling repository.
+        type: string
+        default: tool/ci_tools
+      timeout-minutes:
+        description: Time limit of the job.
+        type: number
+        default: 10
+    outputs:
+      tag:
+        description: The tag that was checked, for example v1.4.0.
+        value: ${{ jobs.release.outputs.tag }}
+      build-number:
+        description: A number that grows with every run, for --build-number in a build job.
+        value: ${{ jobs.release.outputs.build-number }}
+
+jobs:
+  release:
+    name: ${{ inputs.dry-run && 'Check the release (dry run)' || 'Check and create the release' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      build-number: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      # Inputs reach the shell through the environment, never by being
+      # pasted into the script.
+      - name: Find the tag
+        id: tag
+        env:
+          TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          PUBSPEC: ${{ inputs.working-directory }}/pubspec.yaml
+        run: |
+          if [ -n "$TAG" ]; then
+            tag=$TAG
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag=$GITHUB_REF_NAME
+          elif [ "$DRY_RUN" = true ]; then
+            # No tag yet: ask whether the version on this commit could be released.
+            version=$(sed -n 's/^version:[[:space:]]*//p' "$PUBSPEC" | head -n 1 | tr -d "\"'")
+            version=${version%%[[:space:]]*}
+            tag="v${version%%+*}"
+          else
+            echo "::error::Not started by a tag and no tag input given."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # Fails in seconds, before anything is built, and lists every problem.
+      - name: Check tag, pubspec version and changelog
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          CI_TOOLS: ${{ inputs.ci-tools-directory }}
+          DIRECTORY: ${{ inputs.working-directory }}
+        run: |
+          dart pub get --directory "$CI_TOOLS"
+          dart run "$CI_TOOLS/bin/check_release.dart" \
+            --tag "$TAG" \
+            --pubspec "$DIRECTORY/pubspec.yaml" \
+            --changelog "$DIRECTORY/CHANGELOG.md" \
+            --notes "$RUNNER_TEMP/release-notes.md"
+
+      - name: Show the release notes
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          {
+            echo "### Release notes of $TAG"
+            echo
+            cat "$RUNNER_TEMP/release-notes.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # --verify-tag: the release is only created for a tag that was pushed.
+      - name: Create the GitHub release
+        if: ${{ !inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          gh release create "$TAG" --verify-tag --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/release-notes.md"
