@@ -4,14 +4,14 @@
 
 CI/CD building blocks for Flutter projects, written to be copied into a repository and read in one sitting.
 
-> Status: the pull-request checks and the coverage gate are done. Build, signing and release lanes are next (see [Roadmap](#roadmap)).
+> Status: the pull-request checks, the coverage gate and the release check are done. Build, signing and release lanes are next (see [Roadmap](#roadmap)).
 
 ## What is in it
 
 | Path | What it does |
 | --- | --- |
 | `.github/workflows/flutter-checks.yml` | Reusable workflow: install with the lockfile enforced, format, analyze, test, coverage gate. |
-| `tool/ci_tools` | Small Dart command-line tool behind the coverage gate. No dependencies at run time. |
+| `tool/ci_tools` | Small Dart command-line tools: the coverage gate and the release check. No dependencies at run time. |
 | `.github/workflows/ci.yml` | The CI of this repository: tests `ci_tools` and runs the reusable workflow on `example/`. |
 | `example` | A very small Flutter app, so every change to the workflow is tried out before it is merged. |
 
@@ -71,6 +71,24 @@ Passed: 97.4 % of 38 lines ran (minimum 80.0 %). 2 files counted, 0 excluded.
 
 On GitHub Actions the same report is added to the summary page of the run, so a failed gate says which files to look at without opening the log. Exit codes: `0` passed, `1` below the minimum, `2` wrong arguments or an unreadable report.
 
+## The release check
+
+A release starts with a tag, and three places have to agree before anything is built from it: the tag, the `version:` in `pubspec.yaml` and the changelog.
+
+```sh
+dart run tool/ci_tools/bin/check_release.dart --tag v1.4.0 --notes release-notes.md
+```
+
+When they agree, the command prints the changelog section of that version, and `--notes` writes it to a file for the release page or the store's "What's new". When they do not, it lists everything that is wrong:
+
+```
+check_release: v1.5.0 cannot be released yet.
+- The tag says 1.5.0, the pubspec says 1.4.0.
+- The changelog has no "## 1.5.0" section.
+```
+
+On GitHub Actions the tag is read from `GITHUB_REF_NAME`, so the first step of a workflow that runs on `push: tags: ['v*']` is one line. Exit codes: `0` consistent, `1` something disagrees, `2` wrong arguments or an unreadable file.
+
 ## Decisions
 
 - **A reusable workflow, not a composite action.** The checks are one job with its own runner, time limit and permissions. `workflow_call` keeps that in one file, and the calling workflow stays a few lines long.
@@ -81,6 +99,8 @@ On GitHub Actions the same report is added to the summary page of the run, so a 
 - **No rounding in the verdict.** 79.96 % is printed as "80.0 %" and still fails a minimum of 80, because the comparison uses the line counts.
 - **Generated code is excluded by default** (`*.g.dart`, `*.freezed.dart`, generated localisations). It is not written by hand and should not move the number in either direction.
 - **`permissions: contents: read`.** The checks only read the repository.
+- **The release check runs first and reports everything at once.** A tag that does not match the pubspec should fail in seconds, before a build that takes twenty minutes, and one run should be enough to see all that has to be fixed.
+- **The build number is not part of the comparison.** `1.4.0+37` in the pubspec matches the tag `v1.4.0`: the number after the `+` belongs to one build, and CI will set it. A tag with a build number is rejected for the same reason.
 
 ## Run it locally
 
@@ -102,7 +122,7 @@ dart run ../tool/ci_tools/bin/check_coverage.dart --min 90
 ## Roadmap
 
 - Build jobs for Android and iOS with flavours and `--dart-define-from-file`, caching for pub, Gradle and CocoaPods
-- Build number from CI and tag-driven releases
+- Build number from CI and a release workflow that starts from a tag (its first step, `check_release`, is done)
 - Fastlane lanes for TestFlight and Play internal testing, with a signing guide (placeholders only, no real keys)
 - `codemagic.yaml` with notes on what differs from GitHub Actions
 - A scheduled job that opens an issue when a new stable Flutter is out
