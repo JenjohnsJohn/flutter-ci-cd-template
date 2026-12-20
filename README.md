@@ -1,0 +1,112 @@
+# flutter-ci-cd-template
+
+[![CI](https://github.com/JenjohnsJohn/flutter-ci-cd-template/actions/workflows/ci.yml/badge.svg)](https://github.com/JenjohnsJohn/flutter-ci-cd-template/actions/workflows/ci.yml)
+
+CI/CD building blocks for Flutter projects, written to be copied into a repository and read in one sitting.
+
+> Status: the pull-request checks and the coverage gate are done. Build, signing and release lanes are next (see [Roadmap](#roadmap)).
+
+## What is in it
+
+| Path | What it does |
+| --- | --- |
+| `.github/workflows/flutter-checks.yml` | Reusable workflow: install with the lockfile enforced, format, analyze, test, coverage gate. |
+| `tool/ci_tools` | Small Dart command-line tool behind the coverage gate. No dependencies at run time. |
+| `.github/workflows/ci.yml` | The CI of this repository: tests `ci_tools` and runs the reusable workflow on `example/`. |
+| `example` | A very small Flutter app, so every change to the workflow is tried out before it is merged. |
+
+## Use it
+
+1. Copy `.github/workflows/flutter-checks.yml` and `tool/ci_tools` into your repository.
+2. Call the workflow:
+
+```yaml
+# .github/workflows/ci.yml
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    uses: ./.github/workflows/flutter-checks.yml
+    with:
+      flutter-version: 3.50.2
+      min-coverage: 80
+```
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `working-directory` | `.` | Directory of the `pubspec.yaml` to check (for a monorepo, call the workflow once per package). |
+| `flutter-version` | latest of the channel | Pin it. An unpinned build turns red on the day a new Flutter comes out. |
+| `flutter-channel` | `stable` | |
+| `min-coverage` | `0` (off) | Lowest line coverage in percent that passes. |
+| `coverage-exclude` | generated code | Globs of files that do not count, separated by spaces. |
+| `ci-tools-directory` | `tool/ci_tools` | Where you copied the tool to. |
+| `timeout-minutes` | `15` | |
+
+## The coverage gate
+
+`flutter test --coverage` writes `coverage/lcov.info`, and the gate reads it:
+
+```sh
+dart run tool/ci_tools/bin/check_coverage.dart --min 80 --exclude '**/*.g.dart' coverage/lcov.info
+```
+
+```
+### Coverage
+
+Passed: 97.4 % of 38 lines ran (minimum 80.0 %). 2 files counted, 0 excluded.
+
+| File | Coverage | Lines that never ran |
+| --- | ---: | ---: |
+| `lib/main.dart` | 96.8 % | 1 |
+```
+
+On GitHub Actions the same report is added to the summary page of the run, so a failed gate says which files to look at without opening the log. Exit codes: `0` passed, `1` below the minimum, `2` wrong arguments or an unreadable report.
+
+## Decisions
+
+- **A reusable workflow, not a composite action.** The checks are one job with its own runner, time limit and permissions. `workflow_call` keeps that in one file, and the calling workflow stays a few lines long.
+- **`flutter pub get --enforce-lockfile`.** CI tests the versions that were committed. Without it a dependency released this morning can fail a pull request that did not touch it.
+- **`analyze --fatal-infos`.** Lints are either on or off. Infos that do not fail the build pile up until nobody reads them.
+- **The coverage gate is a Dart script, not `lcov` + `awk`.** It runs on every runner that has Flutter, needs no `apt-get`, and it has tests. The glob for excluded files and the lcov reader are about 150 lines together.
+- **Lines are counted from the `DA` records.** A source file appears in the report once per test file that loaded it, with its own `LF`/`LH` totals. Adding those up counts lines twice, so the tool merges the records per file first.
+- **No rounding in the verdict.** 79.96 % is printed as "80.0 %" and still fails a minimum of 80, because the comparison uses the line counts.
+- **Generated code is excluded by default** (`*.g.dart`, `*.freezed.dart`, generated localisations). It is not written by hand and should not move the number in either direction.
+- **`permissions: contents: read`.** The checks only read the repository.
+
+## Run it locally
+
+```sh
+# the tool
+cd tool/ci_tools
+dart pub get
+dart test
+
+# the example, with the same steps as the workflow
+cd ../../example
+flutter pub get --enforce-lockfile
+dart format --output=none --set-exit-if-changed .
+flutter analyze --fatal-infos
+flutter test --coverage
+dart run ../tool/ci_tools/bin/check_coverage.dart --min 90
+```
+
+## Roadmap
+
+- Build jobs for Android and iOS with flavours and `--dart-define-from-file`, caching for pub, Gradle and CocoaPods
+- Build number from CI and tag-driven releases
+- Fastlane lanes for TestFlight and Play internal testing, with a signing guide (placeholders only, no real keys)
+- `codemagic.yaml` with notes on what differs from GitHub Actions
+- A scheduled job that opens an issue when a new stable Flutter is out
+
+## Licence
+
+[MIT](LICENSE)
