@@ -1,0 +1,95 @@
+# Reusable pull-request checks for a Flutter app or package.
+#
+# Call it from another workflow in the same repository:
+#
+#   jobs:
+#     checks:
+#       uses: ./.github/workflows/flutter-checks.yml
+#       with:
+#         flutter-version: 3.50.2
+#         min-coverage: 80
+name: Flutter checks
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Directory of the pubspec.yaml to check.
+        type: string
+        default: .
+      flutter-version:
+        description: Flutter version to install. Empty means the latest of the channel.
+        type: string
+        default: ''
+      flutter-channel:
+        description: Flutter channel.
+        type: string
+        default: stable
+      min-coverage:
+        description: Lowest line coverage in percent that passes. 0 turns the gate off.
+        type: number
+        default: 0
+      coverage-exclude:
+        description: Globs of files that do not count for coverage, separated by spaces.
+        type: string
+        default: '**/*.g.dart **/*.freezed.dart **/l10n/generated/**'
+      ci-tools-directory:
+        description: Where tool/ci_tools of this template lives in the calling repository.
+        type: string
+        default: tool/ci_tools
+      timeout-minutes:
+        description: Time limit of the job.
+        type: number
+        default: 15
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Format, analyze, test
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: ${{ inputs.flutter-channel }}
+          flutter-version: ${{ inputs.flutter-version }}
+          cache: true
+
+      # A lockfile that does not match pubspec.yaml fails here instead of
+      # being resolved again with whatever is newest today.
+      - name: Install dependencies
+        working-directory: ${{ inputs.working-directory }}
+        run: flutter pub get --enforce-lockfile
+
+      - name: Check formatting
+        working-directory: ${{ inputs.working-directory }}
+        run: dart format --output=none --set-exit-if-changed .
+
+      - name: Analyze
+        working-directory: ${{ inputs.working-directory }}
+        run: flutter analyze --fatal-infos
+
+      - name: Test
+        working-directory: ${{ inputs.working-directory }}
+        run: flutter test --coverage
+
+      - name: Check coverage
+        if: inputs.min-coverage > 0
+        env:
+          MIN_COVERAGE: ${{ inputs.min-coverage }}
+          COVERAGE_EXCLUDE: ${{ inputs.coverage-exclude }}
+          CI_TOOLS: ${{ inputs.ci-tools-directory }}
+          REPORT: ${{ inputs.working-directory }}/coverage/lcov.info
+        run: |
+          dart pub get --directory "$CI_TOOLS"
+          args=(--min "$MIN_COVERAGE")
+          # The globs must reach the tool unexpanded.
+          set -f
+          for glob in $COVERAGE_EXCLUDE; do
+            args+=(--exclude "$glob")
+          done
+          dart run "$CI_TOOLS/bin/check_coverage.dart" "${args[@]}" "$REPORT"
