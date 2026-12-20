@@ -1,0 +1,26 @@
+# Dart / Flutter
+.dart_tool/
+.pub-cache/
+.pub/
+build/
+coverage/
+.flutter-plugins-dependencies
+**/doc/api/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+
+# Never commit signing material or local configuration
+*.jks
+*.keystore
+key.properties
+*.p8
+*.p12
+*.mobileprovision
+.env
+.env.*
