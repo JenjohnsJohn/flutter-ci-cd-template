@@ -4,15 +4,16 @@
 
 CI/CD building blocks for Flutter projects, written to be copied into a repository and read in one sitting.
 
-> Status: the pull-request checks, the coverage gate and the release check are done. Build, signing and release lanes are next (see [Roadmap](#roadmap)).
+> Status: the pull-request checks, the coverage gate, the release check and the release workflow are done. Build and signing lanes are next (see [Roadmap](#roadmap)).
 
 ## What is in it
 
 | Path | What it does |
 | --- | --- |
 | `.github/workflows/flutter-checks.yml` | Reusable workflow: install with the lockfile enforced, format, analyze, test, coverage gate. |
+| `.github/workflows/flutter-release.yml` | Reusable workflow for a release that starts from a tag: release check, release notes, GitHub release. Has a dry run. |
 | `tool/ci_tools` | Small Dart command-line tools: the coverage gate and the release check. No dependencies at run time. |
-| `.github/workflows/ci.yml` | The CI of this repository: tests `ci_tools` and runs the reusable workflow on `example/`. |
+| `.github/workflows/ci.yml` | The CI of this repository: tests `ci_tools`, runs the checks on `example/` and the release workflow as a dry run. |
 | `example` | A very small Flutter app, so every change to the workflow is tried out before it is merged. |
 
 ## Use it
@@ -89,6 +90,38 @@ check_release: v1.5.0 cannot be released yet.
 
 On GitHub Actions the tag is read from `GITHUB_REF_NAME`, so the first step of a workflow that runs on `push: tags: ['v*']` is one line. Exit codes: `0` consistent, `1` something disagrees, `2` wrong arguments or an unreadable file.
 
+## The release workflow
+
+`.github/workflows/flutter-release.yml` runs the release check and then creates the GitHub release, with the changelog section as its text. Copy it next to `flutter-checks.yml` and call it when a version tag is pushed:
+
+```yaml
+# .github/workflows/release.yml
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    uses: ./.github/workflows/flutter-release.yml
+```
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `working-directory` | `.` | Directory of the `pubspec.yaml` and `CHANGELOG.md` to release. |
+| `tag` | the tag that started the run | |
+| `dry-run` | `false` | Check and write the release notes, create nothing. Without a tag it uses the pubspec version. |
+| `ci-tools-directory` | `tool/ci_tools` | Where you copied the tool to. |
+| `timeout-minutes` | `10` | |
+
+The outputs `tag` and `build-number` (the run number of the workflow) are there for the build job that follows.
+
+Called with `dry-run: true` from the pull-request workflow, it asks of every commit whether it could be released: a version bump without its changelog section fails the pull request, not the release day. This repository does that for `example/` (see `ci.yml`), and the notes appear on the summary page of the run. The step that creates the release has not run in this repository yet, because the template itself has no version tags.
+
 ## Decisions
 
 - **A reusable workflow, not a composite action.** The checks are one job with its own runner, time limit and permissions. `workflow_call` keeps that in one file, and the calling workflow stays a few lines long.
@@ -100,6 +133,8 @@ On GitHub Actions the tag is read from `GITHUB_REF_NAME`, so the first step of a
 - **Generated code is excluded by default** (`*.g.dart`, `*.freezed.dart`, generated localisations). It is not written by hand and should not move the number in either direction.
 - **`permissions: contents: read`.** The checks only read the repository.
 - **The release check runs first and reports everything at once.** A tag that does not match the pubspec should fail in seconds, before a build that takes twenty minutes, and one run should be enough to see all that has to be fixed.
+- **The release workflow asks for no permissions itself.** The caller grants `contents: write` for a real release and nothing beyond reading for a dry run, so the pull-request workflow keeps its read-only token.
+- **Inputs reach the scripts through `env:`.** A tag name is text somebody else chose; it is never pasted into a shell script.
 - **The build number is not part of the comparison.** `1.4.0+37` in the pubspec matches the tag `v1.4.0`: the number after the `+` belongs to one build, and CI will set it. A tag with a build number is rejected for the same reason.
 
 ## Run it locally
@@ -122,7 +157,7 @@ dart run ../tool/ci_tools/bin/check_coverage.dart --min 90
 ## Roadmap
 
 - Build jobs for Android and iOS with flavours and `--dart-define-from-file`, caching for pub, Gradle and CocoaPods
-- Build number from CI and a release workflow that starts from a tag (its first step, `check_release`, is done)
+- Use the `build-number` output in the build jobs (`--build-number`)
 - Fastlane lanes for TestFlight and Play internal testing, with a signing guide (placeholders only, no real keys)
 - `codemagic.yaml` with notes on what differs from GitHub Actions
 - A scheduled job that opens an issue when a new stable Flutter is out
