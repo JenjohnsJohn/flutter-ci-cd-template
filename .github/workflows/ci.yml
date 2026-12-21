@@ -46,7 +46,6 @@ jobs:
     uses: ./.github/workflows/flutter-checks.yml
     with:
       working-directory: example
-      flutter-version: 3.50.3
       min-coverage: 90
 
   # Every pull request answers the question "could this commit be released?":
@@ -60,9 +59,9 @@ jobs:
 
   # The weekly check for a newer stable Flutter, tried on every pull request
   # without opening an issue. A newer version does not fail this job.
+  # Like the example job, it reads the pinned version from .flutter-version.
   flutter-version:
     name: Flutter version
     uses: ./.github/workflows/flutter-version.yml
     with:
-      flutter-version: 3.50.3
       dry-run: true
