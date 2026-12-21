@@ -6,8 +6,11 @@
 #     checks:
 #       uses: ./.github/workflows/flutter-checks.yml
 #       with:
-#         flutter-version: 3.50.2
 #         min-coverage: 80
+#
+# The Flutter version is the one line of `.flutter-version` in the root of
+# the repository. The `flutter-version` input wins over the file. With
+# neither, the latest of the channel is installed.
 name: Flutter checks
 
 on:
@@ -18,9 +21,13 @@ on:
         type: string
         default: .
       flutter-version:
-        description: Flutter version to install. Empty means the latest of the channel.
+        description: Flutter version to install. Wins over the version file. Empty means the version in that file.
         type: string
         default: ''
+      flutter-version-file:
+        description: File in the repository with the Flutter version as its one line. Without the input and without this file, the latest of the channel is installed.
+        type: string
+        default: .flutter-version
       flutter-channel:
         description: Flutter channel.
         type: string
@@ -53,10 +60,43 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The input wins. Without it the version is the one line of the file,
+      # and without the file it is the latest of the channel. The text of the
+      # file is checked before it is used and is never printed unchecked.
+      - name: Find the Flutter version
+        id: flutter
+        env:
+          VERSION: ${{ inputs.flutter-version }}
+          VERSION_FILE: ${{ inputs.flutter-version-file }}
+        run: |
+          if [ -n "$VERSION" ]; then
+            version=$VERSION
+            echo "Flutter $version, from the flutter-version input."
+          elif [ -f "$VERSION_FILE" ]; then
+            version=$(tr -d '\r' < "$VERSION_FILE")
+            # Space and line ends around the version do not count.
+            version=${version#"${version%%[![:space:]]*}"}
+            version=${version%"${version##*[![:space:]]}"}
+            semver='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+            if [ -z "$version" ]; then
+              echo "::error::$VERSION_FILE is empty. Write one line with the Flutter version, for example 3.50.3"
+              exit 1
+            fi
+            if [[ ! $version =~ $semver ]]; then
+              echo "::error::$VERSION_FILE must hold one line with a Flutter version such as 3.50.3, without a v in front."
+              exit 1
+            fi
+            echo "Flutter $version, from $VERSION_FILE."
+          else
+            version=
+            echo "No flutter-version input and no $VERSION_FILE: the latest of the channel."
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - uses: subosito/flutter-action@v2
         with:
           channel: ${{ inputs.flutter-channel }}
-          flutter-version: ${{ inputs.flutter-version }}
+          flutter-version: ${{ steps.flutter.outputs.version }}
           cache: true
 
       # A lockfile that does not match pubspec.yaml fails here instead of

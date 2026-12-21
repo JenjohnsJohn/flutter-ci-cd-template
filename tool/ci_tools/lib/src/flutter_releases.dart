@@ -45,10 +45,14 @@ final class FlutterCheck {
     required this.pinned,
     required this.latest,
     required this.gap,
+    this.versionFile,
   });
 
   /// The version the project pins.
   final String pinned;
+
+  /// The file [pinned] was read from, or null when it was given directly.
+  final String? versionFile;
 
   /// The newest stable release.
   final FlutterRelease latest;
@@ -84,7 +88,10 @@ final class FlutterCheck {
       'That is $kind.',
       '',
       '- [ ] Read the release notes and the breaking changes',
-      '- [ ] Change the pinned version where the workflows are called',
+      versionFile == null
+          ? '- [ ] Change the pinned version where the workflows are called'
+          : '- [ ] Change the version in `$versionFile`, the one line of '
+                'that file',
       '- [ ] Run the checks and the tests on a branch',
       '',
     ].join('\n');
@@ -168,11 +175,15 @@ int _compare(String a, String b) {
 /// Compares the [pinned] Flutter version with the newest stable release in
 /// [releasesJson].
 ///
+/// [versionFile] is the file [pinned] was read from, if any. The report
+/// then names it as the place to change.
+///
 /// Throws a [FormatException] when [pinned] is not a version or the
 /// releases cannot be read.
 FlutterCheck checkFlutter({
   required String pinned,
   required String releasesJson,
+  String? versionFile,
 }) {
   final mine = versionNumbers(pinned);
   if (mine == null) {
@@ -188,5 +199,10 @@ FlutterCheck checkFlutter({
     if (theirs[i] > mine[i]) gap = gaps[i];
     break;
   }
-  return FlutterCheck(pinned: pinned.trim(), latest: latest, gap: gap);
+  return FlutterCheck(
+    pinned: pinned.trim(),
+    latest: latest,
+    gap: gap,
+    versionFile: versionFile,
+  );
 }

@@ -4,7 +4,7 @@
 
 CI/CD building blocks for Flutter projects, written to be copied into a repository and read in one sitting.
 
-> Status: the pull-request checks, the coverage gate, the release check, the release workflow and the weekly Flutter version check are done. Build and signing lanes are next (see [Roadmap](#roadmap)).
+> Status: the pull-request checks, the coverage gate, the release check, the release workflow, the weekly Flutter version check and the one file for the pinned Flutter version are done. Build and signing lanes are next (see [Roadmap](#roadmap)).
 
 ## What is in it
 
@@ -14,6 +14,7 @@ CI/CD building blocks for Flutter projects, written to be copied into a reposito
 | `.github/workflows/flutter-release.yml` | Reusable workflow for a release that starts from a tag: release check, release notes, GitHub release. Has a dry run. |
 | `.github/workflows/flutter-version.yml` | Reusable workflow: compares the pinned Flutter version with the newest stable and opens an issue when a newer one is out. Has a dry run. |
 | `.github/workflows/flutter-version-weekly.yml` | Runs the version check every Monday for this repository. |
+| `.flutter-version` | The Flutter version this repository pins, as its one line. The checks and the version check read it. |
 | `tool/ci_tools` | Small Dart command-line tools: the coverage gate, the release check and the Flutter version check. No dependencies at run time. |
 | `.github/workflows/ci.yml` | The CI of this repository: tests `ci_tools`, runs the checks on `example/`, and the release workflow and the version check as dry runs. |
 | `example` | A very small Flutter app, so every change to the workflow is tried out before it is merged. |
@@ -21,7 +22,8 @@ CI/CD building blocks for Flutter projects, written to be copied into a reposito
 ## Use it
 
 1. Copy `.github/workflows/flutter-checks.yml` and `tool/ci_tools` into your repository.
-2. Call the workflow:
+2. Write the Flutter version you build with into `.flutter-version` in the root of the repository (see [The pinned Flutter version](#the-pinned-flutter-version)).
+3. Call the workflow:
 
 ```yaml
 # .github/workflows/ci.yml
@@ -40,19 +42,39 @@ jobs:
   checks:
     uses: ./.github/workflows/flutter-checks.yml
     with:
-      flutter-version: 3.50.3
       min-coverage: 80
 ```
 
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `working-directory` | `.` | Directory of the `pubspec.yaml` to check (for a monorepo, call the workflow once per package). |
-| `flutter-version` | latest of the channel | Pin it. An unpinned build turns red on the day a new Flutter comes out. |
+| `flutter-version` | the version in the file | Wins over the file. For one job that needs another version. |
+| `flutter-version-file` | `.flutter-version` | File with the version as its one line. Without the input and without the file, the latest of the channel is installed. |
 | `flutter-channel` | `stable` | |
 | `min-coverage` | `0` (off) | Lowest line coverage in percent that passes. |
 | `coverage-exclude` | generated code | Globs of files that do not count, separated by spaces. |
 | `ci-tools-directory` | `tool/ci_tools` | Where you copied the tool to. |
 | `timeout-minutes` | `15` | |
+
+## The pinned Flutter version
+
+Pin the version. An unpinned build turns red on the day a new Flutter comes out. The pin is one line in one file, `.flutter-version` in the root of the repository:
+
+```
+3.50.3
+```
+
+The checks install this version, and the weekly version check compares it with the newest stable. To move to another Flutter version, change that line. Nothing else names the version.
+
+The file holds a full version such as `3.50.3` or `3.52.0-0.2.pre`, without a `v` in front. Space and line ends around it do not count. A file that is empty, has more than one line or holds something else fails the run with a message that says what to write.
+
+Each workflow looks for the version in this order:
+
+1. The `flutter-version` input, when the caller gives one. It is passed on as it is.
+2. The file named by `flutter-version-file`, `.flutter-version` by default.
+3. With neither: `flutter-checks.yml` installs the latest of the channel, as it did before the file existed, and `flutter-version.yml` fails, because it has nothing to compare.
+
+A workflow that already passes `flutter-version` keeps working and does not need the file.
 
 ## The coverage gate
 
@@ -130,7 +152,7 @@ A pinned Flutter version is only safe as long as somebody notices that a newer o
 
 ```sh
 curl -fsSL -o releases.json https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json
-dart run tool/ci_tools/bin/check_flutter.dart --pinned 3.50.2 --report report.md releases.json
+dart run tool/ci_tools/bin/check_flutter.dart --report report.md releases.json
 ```
 
 ```
@@ -138,6 +160,8 @@ Flutter 3.50.3 is out (pinned: 3.50.2)
 ```
 
 The line it prints is written as the title of an issue, and `--report` writes the body: both versions, the release date, the Dart version that ships with it, whether it is a patch or a new stable release, and a short checklist. On GitHub Actions the report is also added to the summary page of the run. Exit codes: `0` up to date, `1` a newer stable is out, `2` wrong arguments or a file that is not the list of releases.
+
+Without `--pinned`, the pin is read from `.flutter-version` in the directory the command runs in, or from the file named by `--version-file`. `--pinned 3.50.2` gives the version directly and wins over the file. The example above ran in a repository whose `.flutter-version` says `3.50.2`.
 
 A pin that is ahead of stable, a beta for example, counts as up to date.
 
@@ -159,13 +183,12 @@ permissions:
 jobs:
   flutter:
     uses: ./.github/workflows/flutter-version.yml
-    with:
-      flutter-version: 3.50.3
 ```
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `flutter-version` | required | The version the project pins. |
+| `flutter-version` | the version in the file | The version the project pins. Wins over the file. |
+| `flutter-version-file` | `.flutter-version` | File with the pinned version as its one line. |
 | `dry-run` | `false` | Compare and write the report, but open no issue. |
 | `releases-url` | Flutter's list for Linux | Where the list of releases is downloaded from. |
 | `ci-tools-directory` | `tool/ci_tools` | Where the tool lives in your repository. |
@@ -175,7 +198,7 @@ The outputs are `up-to-date` (`true` or `false`) and `title`, for a job that wan
 Three things to know:
 
 - One Flutter release gives one issue. Before it opens one, the workflow looks for an issue with the same title, open or closed.
-- The pinned version is written twice, here and where `flutter-checks.yml` is called. When the issue is done, both lines change in the same pull request.
+- The issue asks for one change: the line in `.flutter-version`. The checks of that pull request then run on the new version, so the same pull request shows whether the update is safe. When the version came from the `flutter-version` input, the issue asks to change it where the workflows are called.
 - GitHub turns scheduled workflows off in a public repository that has had no activity for 60 days. A check that has gone quiet is worth a look in the Actions tab.
 
 ## Decisions
@@ -194,6 +217,8 @@ Three things to know:
 - **The version check reads a file and does not download it.** The download is one `curl` line in the workflow. The tool stays without dependencies, its tests need no network, and a failed download is `curl`'s error, not a stack trace.
 - **The newest stable is the one the list names, not the highest number.** Flutter's list marks the current stable by its commit hash. A fix for the previous stable can be published after a new stable, so sorting by date would be wrong, and the highest version is only the fallback.
 - **A closed issue is an answer.** The search for an existing issue includes closed ones. Whoever closes "Flutter 3.50.3 is out" without changing the pin has decided to skip that release, and the workflow does not open it again a week later. The next release has a new title.
+- **The pinned version is a file, not an input repeated in every caller.** Two lines that have to change together are changed apart sooner or later, and then the checks run on one version while the weekly check watches another. The input stays as an override, so a workflow that passes it keeps working.
+- **A `v` in the version file is an error, not something to strip.** The line is handed to the action that installs Flutter as it is. The tool and the workflow accept the same text, and the message shows the version without the `v`.
 - **A newer Flutter does not fail a run.** Exit code `1` of the check is turned into an output, and only `2` stops the job. A red scheduled run would say "the check is broken", which is a different message from "there is something to update".
 - **The build number is not part of the comparison.** `1.4.0+37` in the pubspec matches the tag `v1.4.0`: the number after the `+` belongs to one build, and CI will set it. A tag with a build number is rejected for the same reason.
 
@@ -220,7 +245,6 @@ dart run ../tool/ci_tools/bin/check_coverage.dart --min 90
 - Use the `build-number` output in the build jobs (`--build-number`)
 - Fastlane lanes for TestFlight and Play internal testing, with a signing guide (placeholders only, no real keys)
 - `codemagic.yaml` with notes on what differs from GitHub Actions
-- One place for the pinned Flutter version, read by the checks and by the weekly version check
 
 ## Licence
 

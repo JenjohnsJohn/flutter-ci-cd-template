@@ -5,20 +5,24 @@ import 'package:ci_tools/flutter.dart';
 const _usage = '''
 Says whether a pinned Flutter version is still the newest stable release.
 
-Usage: dart run bin/check_flutter.dart --pinned <version> [--report <file>]
-                                       <releases.json>
+Usage: dart run bin/check_flutter.dart [--pinned <version>]
+                                       [--version-file <file>]
+                                       [--report <file>] <releases.json>
 
-  --pinned <version>   The Flutter version the project pins, for example 3.50.2.
-  --report <file>      Also write the report (Markdown) to this file, for the
-                       body of an issue.
-  <releases.json>      Flutter's list of releases, downloaded beforehand from
-                       https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json
+  --pinned <version>       The Flutter version the project pins, for example
+                           3.50.2. Wins over the version file.
+  --version-file <file>    A file with that version as its one line.
+                           Default: .flutter-version
+  --report <file>          Also write the report (Markdown) to this file, for
+                           the body of an issue.
+  <releases.json>          Flutter's list of releases, downloaded beforehand from
+                           https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json
 
 Prints one line: the title for an issue when a newer stable is out.
 
 Exit codes: 0 up to date, 1 a newer stable is out, 2 wrong arguments or an unreadable file.''';
 
-const _options = {'--pinned', '--report'};
+const _options = {'--pinned', '--version-file', '--report'};
 
 Future<void> main(List<String> arguments) async {
   final values = <String, String>{};
@@ -39,16 +43,25 @@ Future<void> main(List<String> arguments) async {
     values[argument] = arguments[++i];
   }
 
-  final pinned = values['--pinned'];
-  if (pinned == null) _fail('--pinned is required');
   if (paths.length != 1) _fail('expected one releases file');
 
   final file = File(paths.single);
   if (!file.existsSync()) _fail('${paths.single} does not exist');
 
+  // --pinned wins. Without it the version is the one line of the file.
+  var pinned = values['--pinned'];
+  final versionFile = pinned == null
+      ? values['--version-file'] ?? defaultFlutterVersionFile
+      : null;
+
   final FlutterCheck check;
   try {
-    check = checkFlutter(pinned: pinned, releasesJson: file.readAsStringSync());
+    pinned ??= readFlutterVersionFile(versionFile!);
+    check = checkFlutter(
+      pinned: pinned,
+      releasesJson: file.readAsStringSync(),
+      versionFile: versionFile,
+    );
   } on FormatException catch (error) {
     _fail(error.message);
   } on FileSystemException catch (error) {

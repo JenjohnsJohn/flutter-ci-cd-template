@@ -29,11 +29,20 @@ void main() {
   });
   tearDown(() => temp.deleteSync(recursive: true));
 
-  ProcessResult run(List<String> arguments, {String summary = ''}) {
+  // The script is named by its full path, so a test can start the tool in
+  // another directory, the way the workflow starts it in the repository root.
+  final script = File('bin/check_flutter.dart').absolute.path;
+
+  ProcessResult run(
+    List<String> arguments, {
+    String summary = '',
+    String? directory,
+  }) {
     return Process.runSync(
       Platform.resolvedExecutable,
-      ['run', 'bin/check_flutter.dart', ...arguments],
+      ['run', script, ...arguments],
       environment: {'GITHUB_STEP_SUMMARY': summary},
+      workingDirectory: directory,
     );
   }
 
@@ -74,12 +83,77 @@ void main() {
     );
   });
 
-  test('exit code 2 without --pinned', () {
-    final result = run([releases]);
+  test('reads the pinned version from --version-file', () {
+    final versionFile = '${temp.path}/.flutter-version';
+    File(versionFile).writeAsStringSync('3.50.3\n');
+
+    final result = run(['--version-file', versionFile, releases]);
+
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(result.stdout, 'Flutter 3.50.3 is the newest stable.\n');
+  });
+
+  test('without --pinned it reads .flutter-version where it runs', () {
+    File('${temp.path}/.flutter-version').writeAsStringSync('3.50.2\n');
+    final report = '${temp.path}/report.md';
+
+    final result = run(['--report', report, releases], directory: temp.path);
+
+    expect(result.exitCode, 1, reason: '${result.stderr}');
+    expect(result.stdout, 'Flutter 3.50.3 is out (pinned: 3.50.2)\n');
+    expect(
+      File(report).readAsStringSync(),
+      contains('- [ ] Change the version in `.flutter-version`'),
+    );
+  });
+
+  test('--pinned wins over the version file', () {
+    final versionFile = '${temp.path}/.flutter-version';
+    File(versionFile).writeAsStringSync('not a version\n');
+    final report = '${temp.path}/report.md';
+
+    final result = run([
+      '--pinned',
+      '3.50.2',
+      '--version-file',
+      versionFile,
+      '--report',
+      report,
+      releases,
+    ]);
+
+    expect(result.exitCode, 1, reason: '${result.stderr}');
+    expect(result.stdout, 'Flutter 3.50.3 is out (pinned: 3.50.2)\n');
+    expect(
+      File(report).readAsStringSync(),
+      contains('- [ ] Change the pinned version where the workflows are'),
+    );
+  });
+
+  test('exit code 2 without --pinned and without a version file', () {
+    final result = run([releases], directory: temp.path);
 
     expect(result.exitCode, 2);
-    expect(result.stderr, contains('--pinned is required'));
+    expect(result.stderr, contains('.flutter-version does not exist'));
     expect(result.stderr, contains('Usage:'));
+  });
+
+  test('exit code 2 for a version file that does not hold a version', () {
+    final versionFile = '${temp.path}/.flutter-version';
+
+    File(versionFile).writeAsStringSync('');
+    final empty = run(['--version-file', versionFile, releases]);
+    expect(empty.exitCode, 2);
+    expect(empty.stderr, contains('$versionFile is empty'));
+
+    File(versionFile).writeAsStringSync('v3.50.3\n');
+    final withV = run(['--version-file', versionFile, releases]);
+    expect(withV.exitCode, 2);
+    expect(withV.stderr, contains('Write the version without the v: 3.50.3'));
+
+    final missing = run(['--version-file', '${temp.path}/nothing', releases]);
+    expect(missing.exitCode, 2);
+    expect(missing.stderr, contains('${temp.path}/nothing does not exist'));
   });
 
   test('exit code 2 for a pinned version that is not a version', () {

@@ -2,3 +2,4 @@
 library;
 
 export 'src/flutter_releases.dart';
+export 'src/flutter_version_file.dart';
