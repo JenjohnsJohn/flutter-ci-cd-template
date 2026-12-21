@@ -4,7 +4,7 @@
 
 CI/CD building blocks for Flutter projects, written to be copied into a repository and read in one sitting.
 
-> Status: the pull-request checks, the coverage gate, the release check, the release workflow and the Flutter version check are done. Build and signing lanes are next (see [Roadmap](#roadmap)).
+> Status: the pull-request checks, the coverage gate, the release check, the release workflow and the weekly Flutter version check are done. Build and signing lanes are next (see [Roadmap](#roadmap)).
 
 ## What is in it
 
@@ -12,8 +12,10 @@ CI/CD building blocks for Flutter projects, written to be copied into a reposito
 | --- | --- |
 | `.github/workflows/flutter-checks.yml` | Reusable workflow: install with the lockfile enforced, format, analyze, test, coverage gate. |
 | `.github/workflows/flutter-release.yml` | Reusable workflow for a release that starts from a tag: release check, release notes, GitHub release. Has a dry run. |
+| `.github/workflows/flutter-version.yml` | Reusable workflow: compares the pinned Flutter version with the newest stable and opens an issue when a newer one is out. Has a dry run. |
+| `.github/workflows/flutter-version-weekly.yml` | Runs the version check every Monday for this repository. |
 | `tool/ci_tools` | Small Dart command-line tools: the coverage gate, the release check and the Flutter version check. No dependencies at run time. |
-| `.github/workflows/ci.yml` | The CI of this repository: tests `ci_tools`, runs the checks on `example/` and the release workflow as a dry run. |
+| `.github/workflows/ci.yml` | The CI of this repository: tests `ci_tools`, runs the checks on `example/`, and the release workflow and the version check as dry runs. |
 | `example` | A very small Flutter app, so every change to the workflow is tried out before it is merged. |
 
 ## Use it
@@ -137,7 +139,44 @@ Flutter 3.50.3 is out (pinned: 3.50.2)
 
 The line it prints is written as the title of an issue, and `--report` writes the body: both versions, the release date, the Dart version that ships with it, whether it is a patch or a new stable release, and a short checklist. On GitHub Actions the report is also added to the summary page of the run. Exit codes: `0` up to date, `1` a newer stable is out, `2` wrong arguments or a file that is not the list of releases.
 
-A pin that is ahead of stable, a beta for example, counts as up to date. The scheduled workflow that runs the check and opens the issue is the next step (see [Roadmap](#roadmap)).
+A pin that is ahead of stable, a beta for example, counts as up to date.
+
+`.github/workflows/flutter-version.yml` does this on a schedule and opens the issue. Copy it next to the other two and call it once a week:
+
+```yaml
+# .github/workflows/flutter-version-weekly.yml
+name: Flutter version (weekly)
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  flutter:
+    uses: ./.github/workflows/flutter-version.yml
+    with:
+      flutter-version: 3.50.2
+```
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `flutter-version` | required | The version the project pins. |
+| `dry-run` | `false` | Compare and write the report, but open no issue. |
+| `releases-url` | Flutter's list for Linux | Where the list of releases is downloaded from. |
+| `ci-tools-directory` | `tool/ci_tools` | Where the tool lives in your repository. |
+
+The outputs are `up-to-date` (`true` or `false`) and `title`, for a job that wants to do something else with the answer, a chat message for example.
+
+Three things to know:
+
+- One Flutter release gives one issue. Before it opens one, the workflow looks for an issue with the same title, open or closed.
+- The pinned version is written twice, here and where `flutter-checks.yml` is called. When the issue is done, both lines change in the same pull request.
+- GitHub turns scheduled workflows off in a public repository that has had no activity for 60 days. A check that has gone quiet is worth a look in the Actions tab.
 
 ## Decisions
 
@@ -154,6 +193,8 @@ A pin that is ahead of stable, a beta for example, counts as up to date. The sch
 - **Inputs reach the scripts through `env:`.** A tag name is text somebody else chose; it is never pasted into a shell script.
 - **The version check reads a file and does not download it.** The download is one `curl` line in the workflow. The tool stays without dependencies, its tests need no network, and a failed download is `curl`'s error, not a stack trace.
 - **The newest stable is the one the list names, not the highest number.** Flutter's list marks the current stable by its commit hash. A fix for the previous stable can be published after a new stable, so sorting by date would be wrong, and the highest version is only the fallback.
+- **A closed issue is an answer.** The search for an existing issue includes closed ones. Whoever closes "Flutter 3.50.3 is out" without changing the pin has decided to skip that release, and the workflow does not open it again a week later. The next release has a new title.
+- **A newer Flutter does not fail a run.** Exit code `1` of the check is turned into an output, and only `2` stops the job. A red scheduled run would say "the check is broken", which is a different message from "there is something to update".
 - **The build number is not part of the comparison.** `1.4.0+37` in the pubspec matches the tag `v1.4.0`: the number after the `+` belongs to one build, and CI will set it. A tag with a build number is rejected for the same reason.
 
 ## Run it locally
@@ -179,7 +220,7 @@ dart run ../tool/ci_tools/bin/check_coverage.dart --min 90
 - Use the `build-number` output in the build jobs (`--build-number`)
 - Fastlane lanes for TestFlight and Play internal testing, with a signing guide (placeholders only, no real keys)
 - `codemagic.yaml` with notes on what differs from GitHub Actions
-- A scheduled workflow that runs `check_flutter` once a week and opens the issue
+- One place for the pinned Flutter version, read by the checks and by the weekly version check
 
 ## Licence
 
