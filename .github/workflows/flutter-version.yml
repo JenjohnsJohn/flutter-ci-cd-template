@@ -15,8 +15,9 @@
 #   jobs:
 #     flutter:
 #       uses: ./.github/workflows/flutter-version.yml
-#       with:
-#         flutter-version: 3.50.2
+#
+# The pinned version is the one line of `.flutter-version` in the root of the
+# repository. The `flutter-version` input wins over the file.
 #
 # This file asks for no permissions of its own, so the caller decides:
 # opening the issue needs `issues: write`, a dry run only reads.
@@ -26,9 +27,13 @@ on:
   workflow_call:
     inputs:
       flutter-version:
-        description: The Flutter version the project pins, for example 3.50.2.
+        description: The Flutter version the project pins, for example 3.50.2. Wins over the version file. Empty means the version in that file.
         type: string
-        required: true
+        default: ''
+      flutter-version-file:
+        description: File in the repository with the pinned Flutter version as its one line.
+        type: string
+        default: .flutter-version
       dry-run:
         description: Compare and write the report, but open no issue.
         type: boolean
@@ -79,12 +84,20 @@ jobs:
         id: check
         env:
           PINNED: ${{ inputs.flutter-version }}
+          VERSION_FILE: ${{ inputs.flutter-version-file }}
           CI_TOOLS: ${{ inputs.ci-tools-directory }}
         run: |
           dart pub get --directory "$CI_TOOLS"
+          # The input wins. Without it the tool reads the file and says what
+          # is wrong with it: missing, empty or not a version.
+          if [ -n "$PINNED" ]; then
+            pinned=(--pinned "$PINNED")
+          else
+            pinned=(--version-file "$VERSION_FILE")
+          fi
           status=0
           title=$(dart run "$CI_TOOLS/bin/check_flutter.dart" \
-            --pinned "$PINNED" \
+            "${pinned[@]}" \
             --report "$RUNNER_TEMP/flutter-report.md" \
             "$RUNNER_TEMP/flutter-releases.json") || status=$?
           echo "$title"
