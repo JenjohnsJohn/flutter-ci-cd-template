@@ -176,6 +176,30 @@ void main() {
       expect(check('2.10.5').report, contains('That is a new major version'));
     });
 
+    test('the report says where the pinned version is changed', () {
+      expect(
+        check('3.50.2').report,
+        contains(
+          '- [ ] Change the pinned version where the workflows are called\n',
+        ),
+      );
+
+      final fromFile = checkFlutter(
+        pinned: '3.50.2',
+        releasesJson: _list,
+        versionFile: '.flutter-version',
+      );
+      expect(fromFile.versionFile, '.flutter-version');
+      expect(
+        fromFile.report,
+        contains(
+          '- [ ] Change the version in `.flutter-version`, '
+          'the one line of that file\n',
+        ),
+      );
+      expect(fromFile.report, isNot(contains('where the workflows')));
+    });
+
     test('the report has no empty brackets without date and Dart version', () {
       final list = jsonEncode({
         'releases': [
