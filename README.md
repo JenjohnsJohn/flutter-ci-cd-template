@@ -40,7 +40,7 @@ jobs:
   checks:
     uses: ./.github/workflows/flutter-checks.yml
     with:
-      flutter-version: 3.50.2
+      flutter-version: 3.50.3
       min-coverage: 80
 ```
 
@@ -160,7 +160,7 @@ jobs:
   flutter:
     uses: ./.github/workflows/flutter-version.yml
     with:
-      flutter-version: 3.50.2
+      flutter-version: 3.50.3
 ```
 
 | Input | Default | Meaning |
