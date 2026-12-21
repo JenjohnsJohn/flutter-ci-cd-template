@@ -1,0 +1,192 @@
+/// Whether the Flutter version a project pins is still the newest stable.
+library;
+
+import 'dart:convert';
+
+/// One entry of Flutter's public list of releases.
+final class FlutterRelease {
+  /// Creates a release.
+  const FlutterRelease({
+    required this.version,
+    required this.dartVersion,
+    required this.date,
+  });
+
+  /// The Flutter version, for example `3.50.3`.
+  final String version;
+
+  /// The Dart version that ships with it, for example `3.14.4`, or an empty
+  /// string when the list does not say.
+  final String dartVersion;
+
+  /// The day of the release as `2026-12-15`, or an empty string.
+  final String date;
+}
+
+/// How far a pinned version is behind the newest stable.
+enum FlutterGap {
+  /// The pinned version is the newest stable, or newer (a beta, say).
+  none,
+
+  /// Only the last number differs: fixes.
+  patch,
+
+  /// A new minor version, which is a new stable release of Flutter.
+  minor,
+
+  /// A new major version.
+  major,
+}
+
+/// The result of [checkFlutter].
+final class FlutterCheck {
+  /// Creates a result.
+  const FlutterCheck({
+    required this.pinned,
+    required this.latest,
+    required this.gap,
+  });
+
+  /// The version the project pins.
+  final String pinned;
+
+  /// The newest stable release.
+  final FlutterRelease latest;
+
+  /// How far [pinned] is behind [latest].
+  final FlutterGap gap;
+
+  /// Whether there is nothing to do.
+  bool get upToDate => gap == FlutterGap.none;
+
+  /// One line for the log and for the title of an issue.
+  String get summary => upToDate
+      ? 'Flutter $pinned is the newest stable.'
+      : 'Flutter ${latest.version} is out (pinned: $pinned)';
+
+  /// A few lines of Markdown for the body of an issue or a run summary.
+  String get report {
+    if (upToDate) return '$summary\n';
+    final kind = switch (gap) {
+      FlutterGap.patch => 'a patch release: fixes on top of the same stable',
+      FlutterGap.minor => 'a new stable release',
+      _ => 'a new major version',
+    };
+    final details = [
+      if (latest.date.isNotEmpty) 'released on ${latest.date}',
+      if (latest.dartVersion.isNotEmpty) 'ships Dart ${latest.dartVersion}',
+    ].join(', ');
+    return [
+      'Flutter **${latest.version}** is the newest stable'
+          '${details.isEmpty ? '' : ' ($details)'}. '
+          'This project pins **$pinned**.',
+      '',
+      'That is $kind.',
+      '',
+      '- [ ] Read the release notes and the breaking changes',
+      '- [ ] Change the pinned version where the workflows are called',
+      '- [ ] Run the checks and the tests on a branch',
+      '',
+    ].join('\n');
+  }
+}
+
+final _numbers = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)');
+
+/// The three numbers [version] starts with, or null when it has none.
+///
+/// A leading `v` and anything after the third number (`-0.2.pre`,
+/// `+hotfix.1`) are ignored.
+List<int>? versionNumbers(String version) {
+  final match = _numbers.firstMatch(version.trim());
+  if (match == null) return null;
+  return [for (var i = 1; i <= 3; i++) int.parse(match[i]!)];
+}
+
+/// The newest stable release in [releasesJson], the text of
+/// `releases_linux.json` (or the macOS or Windows file) from Flutter's
+/// release storage.
+///
+/// The file names the current stable by its hash; when that entry is
+/// missing, the stable release with the highest version is used.
+///
+/// Throws a [FormatException] when the text is not such a list or has no
+/// stable release.
+FlutterRelease latestStable(String releasesJson) {
+  final Object? data;
+  try {
+    data = jsonDecode(releasesJson);
+  } on FormatException {
+    throw const FormatException('The releases file is not JSON');
+  }
+  if (data is! Map<String, Object?> || data['releases'] is! List<Object?>) {
+    throw const FormatException('The releases file has no "releases" list');
+  }
+
+  final stable = [
+    for (final entry in data['releases']! as List<Object?>)
+      if (entry is Map<String, Object?> &&
+          entry['channel'] == 'stable' &&
+          entry['version'] is String &&
+          versionNumbers(entry['version']! as String) != null)
+        entry,
+  ];
+  if (stable.isEmpty) {
+    throw const FormatException('The releases file has no stable release');
+  }
+
+  final current = data['current_release'];
+  final hash = current is Map<String, Object?> ? current['stable'] : null;
+  final entry = stable.firstWhere(
+    (entry) => hash != null && entry['hash'] == hash,
+    orElse: () => stable.reduce(
+      (a, b) => _compare(a['version']! as String, b['version']! as String) < 0
+          ? b
+          : a,
+    ),
+  );
+
+  final dart = entry['dart_sdk_version'];
+  final date = entry['release_date'];
+  return FlutterRelease(
+    version: (entry['version']! as String).replaceFirst(RegExp('^v'), ''),
+    // "3.15.0 (build 3.15.0-235.1.beta)" on prereleases: keep the number.
+    dartVersion: dart is String ? dart.split(' ').first : '',
+    date: date is String && date.length >= 10 ? date.substring(0, 10) : '',
+  );
+}
+
+int _compare(String a, String b) {
+  final x = versionNumbers(a)!;
+  final y = versionNumbers(b)!;
+  for (var i = 0; i < 3; i++) {
+    if (x[i] != y[i]) return x[i].compareTo(y[i]);
+  }
+  return 0;
+}
+
+/// Compares the [pinned] Flutter version with the newest stable release in
+/// [releasesJson].
+///
+/// Throws a [FormatException] when [pinned] is not a version or the
+/// releases cannot be read.
+FlutterCheck checkFlutter({
+  required String pinned,
+  required String releasesJson,
+}) {
+  final mine = versionNumbers(pinned);
+  if (mine == null) {
+    throw FormatException('"$pinned" is not a Flutter version');
+  }
+  final latest = latestStable(releasesJson);
+  final theirs = versionNumbers(latest.version)!;
+
+  var gap = FlutterGap.none;
+  const gaps = [FlutterGap.major, FlutterGap.minor, FlutterGap.patch];
+  for (var i = 0; i < 3; i++) {
+    if (theirs[i] == mine[i]) continue;
+    if (theirs[i] > mine[i]) gap = gaps[i];
+    break;
+  }
+  return FlutterCheck(pinned: pinned.trim(), latest: latest, gap: gap);
+}
