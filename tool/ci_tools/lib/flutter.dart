@@ -1,0 +1,4 @@
+/// Checking a pinned Flutter version against the newest stable release.
+library;
+
+export 'src/flutter_releases.dart';
