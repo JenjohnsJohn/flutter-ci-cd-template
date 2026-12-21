@@ -17,7 +17,5 @@ permissions:
 jobs:
   flutter:
     name: Flutter
+    # The pinned version is the one line of .flutter-version.
     uses: ./.github/workflows/flutter-version.yml
-    with:
-      # The same version as flutter-version in ci.yml. Change both together.
-      flutter-version: 3.50.3
