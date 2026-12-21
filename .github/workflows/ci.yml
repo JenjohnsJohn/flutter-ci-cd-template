@@ -57,3 +57,12 @@ jobs:
     with:
       working-directory: example
       dry-run: true
+
+  # The weekly check for a newer stable Flutter, tried on every pull request
+  # without opening an issue. A newer version does not fail this job.
+  flutter-version:
+    name: Flutter version
+    uses: ./.github/workflows/flutter-version.yml
+    with:
+      flutter-version: 3.50.2
+      dry-run: true
