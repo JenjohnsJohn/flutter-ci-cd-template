@@ -1,0 +1,118 @@
+# Reusable check for a newer stable Flutter: opens an issue when the pinned
+# version is no longer the newest one.
+#
+# Call it from a workflow that runs on a schedule:
+#
+#   on:
+#     schedule:
+#       - cron: '17 6 * * 1'
+#     workflow_dispatch:
+#
+#   permissions:
+#     contents: read
+#     issues: write
+#
+#   jobs:
+#     flutter:
+#       uses: ./.github/workflows/flutter-version.yml
+#       with:
+#         flutter-version: 3.50.2
+#
+# This file asks for no permissions of its own, so the caller decides:
+# opening the issue needs `issues: write`, a dry run only reads.
+name: Flutter version
+
+on:
+  workflow_call:
+    inputs:
+      flutter-version:
+        description: The Flutter version the project pins, for example 3.50.2.
+        type: string
+        required: true
+      dry-run:
+        description: Compare and write the report, but open no issue.
+        type: boolean
+        default: false
+      releases-url:
+        description: Flutter's list of releases.
+        type: string
+        default: https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json
+      ci-tools-directory:
+        description: Where tool/ci_tools of this template lives in the calling repository.
+        type: string
+        default: tool/ci_tools
+      timeout-minutes:
+        description: Time limit of the job.
+        type: number
+        default: 5
+    outputs:
+      up-to-date:
+        description: "'true' when the pinned version is the newest stable, 'false' when a newer one is out."
+        value: ${{ jobs.check.outputs.up-to-date }}
+      title:
+        description: The line the check printed, which is also the title of the issue.
+        value: ${{ jobs.check.outputs.title }}
+
+jobs:
+  check:
+    name: ${{ inputs.dry-run && 'Newer stable Flutter? (dry run)' || 'Newer stable Flutter?' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    outputs:
+      up-to-date: ${{ steps.check.outputs.up-to-date }}
+      title: ${{ steps.check.outputs.title }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      # The tool reads a file. A download that fails stops the run here,
+      # with curl's message, and no issue is opened from half a list.
+      - name: Download Flutter's list of releases
+        env:
+          RELEASES_URL: ${{ inputs.releases-url }}
+        run: curl -fsSL --retry 3 -o "$RUNNER_TEMP/flutter-releases.json" "$RELEASES_URL"
+
+      - name: Compare the pinned version with the newest stable
+        id: check
+        env:
+          PINNED: ${{ inputs.flutter-version }}
+          CI_TOOLS: ${{ inputs.ci-tools-directory }}
+        run: |
+          dart pub get --directory "$CI_TOOLS"
+          status=0
+          title=$(dart run "$CI_TOOLS/bin/check_flutter.dart" \
+            --pinned "$PINNED" \
+            --report "$RUNNER_TEMP/flutter-report.md" \
+            "$RUNNER_TEMP/flutter-releases.json") || status=$?
+          echo "$title"
+          # 1 is an answer ("a newer stable is out"), not a failure.
+          # Anything above it is one: wrong arguments or a file that is not the list.
+          if [ "$status" -gt 1 ]; then
+            exit "$status"
+          fi
+          if [ "$status" -eq 0 ]; then
+            echo "up-to-date=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "up-to-date=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "title=$title" >> "$GITHUB_OUTPUT"
+
+      # The title names both versions, so one Flutter release gives one issue,
+      # however often the schedule runs. Closed issues count as well: closing
+      # it without changing the pin is a decision, and it is not asked again.
+      - name: Open the issue
+        if: ${{ steps.check.outputs.up-to-date == 'false' && !inputs.dry-run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: ${{ steps.check.outputs.title }}
+        run: |
+          titles=$(gh issue list --state all --limit 1000 --json title --jq '.[].title')
+          if printf '%s\n' "$titles" | grep -Fxq -- "$TITLE"; then
+            echo "An issue with this title exists already, nothing to open."
+            exit 0
+          fi
+          gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/flutter-report.md"
