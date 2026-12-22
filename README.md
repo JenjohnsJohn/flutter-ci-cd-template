@@ -4,20 +4,20 @@
 
 CI/CD building blocks for Flutter projects, written to be copied into a repository and read in one sitting.
 
-> Status: the pull-request checks, the coverage gate, the release check, the release workflow, the weekly Flutter version check and the one file for the pinned Flutter version are done. Build and signing lanes are next (see [Roadmap](#roadmap)).
+> Status: the pull-request checks, the coverage gate, the release check, the release workflow, the weekly Flutter version check, the one file for the pinned Flutter version and the check of the define files are done. Build and signing lanes are next (see [Roadmap](#roadmap)).
 
 ## What is in it
 
 | Path | What it does |
 | --- | --- |
-| `.github/workflows/flutter-checks.yml` | Reusable workflow: install with the lockfile enforced, format, analyze, test, coverage gate. |
+| `.github/workflows/flutter-checks.yml` | Reusable workflow: install with the lockfile enforced, format, analyze, test, coverage gate. Compares the define files of the flavours when asked to. |
 | `.github/workflows/flutter-release.yml` | Reusable workflow for a release that starts from a tag: release check, release notes, GitHub release. Has a dry run. |
 | `.github/workflows/flutter-version.yml` | Reusable workflow: compares the pinned Flutter version with the newest stable and opens an issue when a newer one is out. Has a dry run. |
 | `.github/workflows/flutter-version-weekly.yml` | Runs the version check every Monday for this repository. |
 | `.flutter-version` | The Flutter version this repository pins, as its one line. The checks and the version check read it. |
-| `tool/ci_tools` | Small Dart command-line tools: the coverage gate, the release check and the Flutter version check. No dependencies at run time. |
+| `tool/ci_tools` | Small Dart command-line tools: the coverage gate, the release check, the Flutter version check and the check of the define files. No dependencies at run time. |
 | `.github/workflows/ci.yml` | The CI of this repository: tests `ci_tools`, runs the checks on `example/`, and the release workflow and the version check as dry runs. |
-| `example` | A very small Flutter app, so every change to the workflow is tried out before it is merged. |
+| `example` | A very small Flutter app, so every change to the workflow is tried out before it is merged. `example/config` holds its two define files. |
 
 ## Use it
 
@@ -53,6 +53,8 @@ jobs:
 | `flutter-channel` | `stable` | |
 | `min-coverage` | `0` (off) | Lowest line coverage in percent that passes. |
 | `coverage-exclude` | generated code | Globs of files that do not count, separated by spaces. |
+| `define-files` | empty (off) | The JSON files for `--dart-define-from-file`, one per flavour, separated by spaces. See [The define files](#the-define-files). |
+| `define-optional` | empty | Keys that may be missing from some of those files, separated by spaces. |
 | `ci-tools-directory` | `tool/ci_tools` | Where you copied the tool to. |
 | `timeout-minutes` | `15` | |
 
@@ -201,6 +203,69 @@ Three things to know:
 - The issue asks for one change: the line in `.flutter-version`. The checks of that pull request then run on the new version, so the same pull request shows whether the update is safe. When the version came from the `flutter-version` input, the issue asks to change it where the workflows are called.
 - GitHub turns scheduled workflows off in a public repository that has had no activity for 60 days. A check that has gone quiet is worth a look in the Actions tab.
 
+## The define files
+
+An app with flavours usually keeps one file per flavour and hands it to the build:
+
+```sh
+flutter build appbundle --dart-define-from-file=config/prod.json
+```
+
+```json
+{
+  "API_URL": "https://api.example.com",
+  "ANALYTICS": true,
+  "RETRIES": 3
+}
+```
+
+The app reads the values with `String.fromEnvironment`, `bool.fromEnvironment` and `int.fromEnvironment`. None of them fails when a key is not there. A key that was added to `dev.json` and forgotten in `prod.json` builds without a warning, and the production app runs with the default value. `check_defines` compares the files with each other:
+
+```sh
+dart run tool/ci_tools/bin/check_defines.dart config/dev.json config/prod.json
+```
+
+```
+### Define files
+
+Failed: 2 problems.
+
+- "ANALYTICS" is true/false in config/dev.json and text in config/prod.json.
+- "SENTRY_DSN" is in config/dev.json but not in config/prod.json. The app would use its default value there.
+
+| Key | `config/dev.json` | `config/prod.json` |
+| --- | --- | --- |
+| `ANALYTICS` | true/false | text |
+| `API_URL` | text | text |
+| `RETRIES` | number | number |
+| `SENTRY_DSN` | text | missing |
+```
+
+It checks three things:
+
+- Every key is in every file. `--optional DEBUG_MENU` names a key that may be missing from some of them.
+- A key has the same kind of value in every file where it is: text, a whole number or `true`/`false`. `"true"` in quotes is text.
+- Every value is one of those three. A list, an object, `null` and a number with a fraction are reported.
+
+The report names keys and kinds of values. It never prints a value. On GitHub Actions it is also added to the summary page of the run. Exit codes: `0` the files agree, `1` they do not, `2` wrong arguments or a file that is not a JSON object.
+
+In the checks, give the files to `flutter-checks.yml`, with paths that start at the working directory:
+
+```yaml
+jobs:
+  checks:
+    uses: ./.github/workflows/flutter-checks.yml
+    with:
+      define-files: config/dev.json config/staging.json config/prod.json
+      define-optional: DEBUG_MENU
+```
+
+The step runs before the dependencies are installed, so a forgotten key fails the pull request in the first seconds. This repository does it for the two files in `example/config`.
+
+Two limits. The tool reads JSON files; `--dart-define-from-file` also takes `.env` files, and those are not read here. And it compares the files with each other, not with the code: a key that no file has and the app asks for is not found.
+
+A define file is not a place for a secret. Its values are compiled into the app and can be read out of it again, and the file is committed.
+
 ## Decisions
 
 - **A reusable workflow, not a composite action.** The checks are one job with its own runner, time limit and permissions. `workflow_call` keeps that in one file, and the calling workflow stays a few lines long.
@@ -220,6 +285,9 @@ Three things to know:
 - **The pinned version is a file, not an input repeated in every caller.** Two lines that have to change together are changed apart sooner or later, and then the checks run on one version while the weekly check watches another. The input stays as an override, so a workflow that passes it keeps working.
 - **A `v` in the version file is an error, not something to strip.** The line is handed to the action that installs Flutter as it is. The tool and the workflow accept the same text, and the message shows the version without the `v`.
 - **A newer Flutter does not fail a run.** Exit code `1` of the check is turned into an output, and only `2` stops the job. A red scheduled run would say "the check is broken", which is a different message from "there is something to update".
+- **The define files are compared with each other, without a schema file.** A list of expected keys would be a third place to keep up to date. The files of the other flavours already say what is expected.
+- **A different kind of value is a problem, not only a missing key.** `bool.fromEnvironment` gives its default for a value that is not `true` or `false`, and `int.fromEnvironment` does the same for text that is not a number. Like a missing key, that builds without a warning.
+- **The report of the define files never shows a value.** The summary page of a run is read by more people than the file, and the table is useful without the values.
 - **The build number is not part of the comparison.** `1.4.0+37` in the pubspec matches the tag `v1.4.0`: the number after the `+` belongs to one build, and CI will set it. A tag with a build number is rejected for the same reason.
 
 ## Run it locally
@@ -237,6 +305,7 @@ dart format --output=none --set-exit-if-changed .
 flutter analyze --fatal-infos
 flutter test --coverage
 dart run ../tool/ci_tools/bin/check_coverage.dart --min 90
+dart run ../tool/ci_tools/bin/check_defines.dart config/dev.json config/prod.json
 ```
 
 ## Roadmap

@@ -5,14 +5,21 @@ import 'src/counter.dart';
 void main() => runApp(const ExampleApp());
 
 class ExampleApp extends StatelessWidget {
-  const ExampleApp({super.key, this.max = 10});
+  const ExampleApp({super.key, this.max = _maxCount});
+
+  /// How far the counter goes, from the define file of the flavour
+  /// (`config/dev.json`, `config/prod.json`). 10 without one.
+  static const _maxCount = int.fromEnvironment('MAX_COUNT', defaultValue: 10);
 
   final int max;
 
   @override
   Widget build(BuildContext context) {
     return WidgetsApp(
-      title: 'CI example',
+      title: const String.fromEnvironment(
+        'APP_TITLE',
+        defaultValue: 'CI example',
+      ),
       color: const Color(0xFF1565C0),
       builder: (context, _) => CounterPage(max: max),
     );

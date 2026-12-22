@@ -40,6 +40,14 @@ on:
         description: Globs of files that do not count for coverage, separated by spaces.
         type: string
         default: '**/*.g.dart **/*.freezed.dart **/l10n/generated/**'
+      define-files:
+        description: The JSON files for --dart-define-from-file, one per flavour, separated by spaces and relative to the working directory. They are compared with each other. Empty turns the check off.
+        type: string
+        default: ''
+      define-optional:
+        description: Keys that may be missing from some of the define files, separated by spaces.
+        type: string
+        default: ''
       ci-tools-directory:
         description: Where tool/ci_tools of this template lives in the calling repository.
         type: string
@@ -98,6 +106,31 @@ jobs:
           channel: ${{ inputs.flutter-channel }}
           flutter-version: ${{ steps.flutter.outputs.version }}
           cache: true
+
+      # The files for --dart-define-from-file, one per flavour, have to name
+      # the same keys. A key that is missing from one file does not fail the
+      # build of that flavour: the app is built with its default value.
+      - name: Check define files
+        if: inputs.define-files != ''
+        env:
+          DEFINE_FILES: ${{ inputs.define-files }}
+          DEFINE_OPTIONAL: ${{ inputs.define-optional }}
+          CI_TOOLS: ${{ inputs.ci-tools-directory }}
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        run: |
+          dart pub get --directory "$CI_TOOLS"
+          tools=$(cd "$CI_TOOLS" && pwd)
+          args=()
+          # Keys and paths must reach the tool as they were written.
+          set -f
+          for key in $DEFINE_OPTIONAL; do
+            args+=(--optional "$key")
+          done
+          for file in $DEFINE_FILES; do
+            args+=("$file")
+          done
+          cd "$WORKING_DIRECTORY"
+          dart run "$tools/bin/check_defines.dart" "${args[@]}"
 
       # A lockfile that does not match pubspec.yaml fails here instead of
       # being resolved again with whatever is newest today.
