@@ -1,5 +1,5 @@
 name: A check with a wrong result
-description: check_coverage, check_release, check_flutter or check_defines passed or failed when it should not have.
+description: check_coverage, check_release, check_flutter, check_defines or check_arb passed or failed when it should not have.
 labels: [bug]
 body:
   - type: dropdown
@@ -11,6 +11,7 @@ body:
         - check_release
         - check_flutter
         - check_defines
+        - check_arb
     validations:
       required: true
   - type: input
