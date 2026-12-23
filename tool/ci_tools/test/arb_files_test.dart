@@ -395,4 +395,258 @@ Listed, and not counted as problems:
       expect(result.toMarkdown(), isNot(contains('Willkommen')));
     });
   });
+
+  group('@ entries without a message', () {
+    test('an @key entry whose message is not in the file is listed', () {
+      final parsed = file(
+        'app_en.arb',
+        '{"@oldTitle": {"description": "Above the list"}, '
+            '"title": "Bookings", "@title": {}, "@gone": {}}',
+      );
+
+      expect(parsed.withoutMessage, ['@oldTitle', '@gone']);
+      expect(parsed.problems, isEmpty);
+      expect(parsed.messages.keys, ['title']);
+    });
+
+    test('the entry may stand before its message', () {
+      final parsed = file('app_en.arb', '{"@title": {}, "title": "Bookings"}');
+
+      expect(parsed.withoutMessage, isEmpty);
+    });
+
+    test('entries of the file itself are not listed', () {
+      final parsed = file(
+        'app_en.arb',
+        '{"@@locale": "en", "@@last_modified": "2026-12-01", "@@x": {}}',
+      );
+
+      expect(parsed.withoutMessage, isEmpty);
+    });
+
+    test('a message that is not text still has its entry', () {
+      final parsed = file('app_en.arb', '{"count": 3, "@count": {}}');
+
+      expect(parsed.withoutMessage, isEmpty);
+      expect(parsed.problems, hasLength(1));
+    });
+
+    test('they are one note per file and do not fail the check', () {
+      final result = checkArbFiles(
+        file('l10n/app_en.arb', '{"title": "Bookings", "@oldTitle": {}}'),
+        [
+          file(
+            'l10n/app_de.arb',
+            '{"title": "Buchungen", "@a": {}, "@b": {}, "@title": {}}',
+          ),
+          file('l10n/app_fr.arb', '{"title": "Réservations"}'),
+        ],
+      );
+
+      expect(result.passed, isTrue);
+      expect(result.notes, [
+        'l10n/app_en.arb describes 1 message it does not have: `@oldTitle`. '
+            'It is usually what is left of a key that was renamed or removed.',
+        'l10n/app_de.arb describes 2 messages it does not have: `@a`, `@b`. '
+            'They are usually what is left of a key that was renamed or '
+            'removed.',
+      ]);
+      expect(result.toMarkdown(), contains('Passed: 1 message in 3 files.'));
+      expect(result.toMarkdown(), contains('- l10n/app_en.arb describes 1'));
+    });
+
+    test('an entry of a message that is not translated yet is listed', () {
+      final result = checkArbFiles(
+        file('app_en.arb', '{"title": "Bookings"}'),
+        [file('app_de.arb', '{"@title": {}}')],
+        allowUntranslated: true,
+      );
+
+      expect(result.passed, isTrue);
+      expect(result.notes, hasLength(2));
+      expect(result.notes.last, startsWith('app_de.arb describes 1 message'));
+    });
+  });
+
+  group('a plural or a select without other', () {
+    Map<String, String> withoutOther(
+      String message, {
+      bool useEscaping = false,
+    }) {
+      final read = readPlaceholders(message, useEscaping: useEscaping);
+      expect(read.error, isNull, reason: message);
+      return read.withoutOther;
+    }
+
+    test('with other there is nothing to report', () {
+      expect(
+        withoutOther('{count, plural, =0{None} one{One} other{{count}}}'),
+        isEmpty,
+      );
+      expect(withoutOther('{kind, select, a{A} other{B}}'), isEmpty);
+      expect(withoutOther('{n, selectordinal, one{#st} other{#th}}'), isEmpty);
+      expect(withoutOther('Hello {name}, {total, number, compact}'), isEmpty);
+      expect(withoutOther('Bookings'), isEmpty);
+    });
+
+    test('a plural, a select and an ordinal without it, by name', () {
+      expect(withoutOther('{count, plural, =0{None} one{One seat}}'), {
+        'count': 'plural',
+      });
+      expect(withoutOther('{kind, select, a{A} b{B}}'), {'kind': 'select'});
+      expect(withoutOther('{n, selectordinal, one{#st} two{#nd}}'), {
+        'n': 'selectordinal',
+      });
+    });
+
+    test('other is found wherever it stands, and across lines', () {
+      expect(withoutOther('{count, plural, other{{count}} one{One}}'), isEmpty);
+      expect(
+        withoutOther('{count, plural,\n  one{One seat}\n  other{{count}}\n}'),
+        isEmpty,
+      );
+      expect(withoutOther('{count,plural,one{One}other{Many}}'), isEmpty);
+      expect(withoutOther('{count,plural,other{Many}}'), isEmpty);
+    });
+
+    test('an offset before the first case is not a case', () {
+      expect(
+        withoutOther('{count, plural, offset:1 one{One more} other{More}}'),
+        isEmpty,
+      );
+      expect(withoutOther('{count, plural, offset:1 other{More}}'), isEmpty);
+      expect(withoutOther('{count, plural, offset:1 one{One more}}'), {
+        'count': 'plural',
+      });
+    });
+
+    test('the word other in the text of a case does not count', () {
+      expect(withoutOther('{count, plural, one{One other seat}}'), {
+        'count': 'plural',
+      });
+      expect(withoutOther('{count, plural, one{One} another{Many}}'), {
+        'count': 'plural',
+      });
+    });
+
+    test('a plural without any case', () {
+      expect(withoutOther('{count, plural}'), {'count': 'plural'});
+      expect(withoutOther('{count, plural, }'), {'count': 'plural'});
+    });
+
+    test('inside another plural: each one is judged alone', () {
+      expect(
+        withoutOther(
+          '{count, plural, one{{kind, select, a{A}}} other{{count}}}',
+        ),
+        {'kind': 'select'},
+      );
+      expect(
+        withoutOther('{count, plural, one{{kind, select, a{A} other{B}}}}'),
+        {'count': 'plural'},
+      );
+      expect(
+        withoutOther('{count, plural, one{{kind, select, a{A}}}}').keys,
+        unorderedEquals(['count', 'kind']),
+      );
+    });
+
+    test('a type without cases is left alone', () {
+      expect(withoutOther('{day, date, yMMMd}'), isEmpty);
+      expect(withoutOther('{total, number}'), isEmpty);
+    });
+
+    test('the names are still read', () {
+      final read = readPlaceholders('{count, plural, one{{name} has one}}');
+
+      expect(read.names, {'count', 'name'});
+      expect(read.withoutOther, {'count': 'plural'});
+    });
+
+    test('with escaping, a quoted brace does not open a case', () {
+      expect(
+        withoutOther(
+          "{count, plural, one{One '{'other'}'}}",
+          useEscaping: true,
+        ),
+        {'count': 'plural'},
+      );
+    });
+
+    test('a message that cannot be read reports its braces only', () {
+      final read = readPlaceholders('{count, plural, one{One}');
+
+      expect(read.error, isNotNull);
+      expect(read.withoutOther, isEmpty);
+    });
+
+    test('in a translation it fails the check', () {
+      final result = checkArbFiles(
+        file(
+          'l10n/app_en.arb',
+          '{"seats": "{count, plural, one{One seat} other{{count} seats}}"}',
+        ),
+        [
+          file(
+            'l10n/app_de.arb',
+            '{"seats": "{count, plural, one{Ein Platz} few{{count} Plätze}}"}',
+          ),
+        ],
+      );
+
+      expect(result.passed, isFalse);
+      expect(result.problems, [
+        '"seats" in l10n/app_de.arb has a plural on {count} without the case '
+            '`other`, the text for every value that the other cases do not '
+            'name.',
+      ]);
+      expect(result.notes, isEmpty);
+      expect(result.translations.single.messages, 1);
+    });
+
+    test('in the template it fails the check, once', () {
+      final result = checkArbFiles(
+        file('l10n/app_en.arb', '{"who": "{kind, select, guest{Guest}}"}'),
+        [
+          file(
+            'l10n/app_de.arb',
+            '{"who": "{kind, select, guest{Gast} other{Mitglied}}"}',
+          ),
+        ],
+      );
+
+      expect(result.problems, [
+        '"who" in l10n/app_en.arb has a select on {kind} without the case '
+            '`other`, the text for every value that the other cases do not '
+            'name.',
+      ]);
+    });
+
+    test('the placeholders of such a message are compared all the same', () {
+      final result = checkArbFiles(
+        file(
+          'app_en.arb',
+          '{"seats": "{count, plural, one{One} other{{count}}}"}',
+        ),
+        [file('app_de.arb', '{"seats": "{anzahl, plural, one{Einer}}"}')],
+      );
+
+      expect(result.problems, hasLength(2));
+      expect(result.problems.first, contains('plural on {anzahl} without'));
+      expect(result.problems.last, contains('uses {anzahl}'));
+      expect(result.notes.single, contains('does not use {count}'));
+    });
+
+    test('a message the template does not have is not read for it', () {
+      final result =
+          checkArbFiles(file('app_en.arb', '{"title": "Bookings"}'), [
+            file(
+              'app_de.arb',
+              '{"title": "Buchungen", "old": "{n, plural, one{Eins}}"}',
+            ),
+          ]);
+
+      expect(result.problems.single, contains('does not have: `old`'));
+    });
+  });
 }
