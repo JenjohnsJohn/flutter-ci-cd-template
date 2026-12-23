@@ -4,13 +4,13 @@
 
 CI/CD building blocks for Flutter projects, written to be copied into a repository and read in one sitting.
 
-> Status: the pull-request checks, the coverage gate, the release check, the release workflow, the weekly Flutter version check, the one file for the pinned Flutter version and the check of the define files are done. Build and signing lanes are next (see [Roadmap](#roadmap)).
+> Status: the pull-request checks, the coverage gate, the release check, the release workflow, the weekly Flutter version check, the one file for the pinned Flutter version and the check of the define files, with each other and with the code, are done. Build and signing lanes are next (see [Roadmap](#roadmap)).
 
 ## What is in it
 
 | Path | What it does |
 | --- | --- |
-| `.github/workflows/flutter-checks.yml` | Reusable workflow: install with the lockfile enforced, format, analyze, test, coverage gate. Compares the define files of the flavours when asked to. |
+| `.github/workflows/flutter-checks.yml` | Reusable workflow: install with the lockfile enforced, format, analyze, test, coverage gate. Compares the define files of the flavours with each other and with the code when asked to. |
 | `.github/workflows/flutter-release.yml` | Reusable workflow for a release that starts from a tag: release check, release notes, GitHub release. Has a dry run. |
 | `.github/workflows/flutter-version.yml` | Reusable workflow: compares the pinned Flutter version with the newest stable and opens an issue when a newer one is out. Has a dry run. |
 | `.github/workflows/flutter-version-weekly.yml` | Runs the version check every Monday for this repository. |
@@ -55,6 +55,7 @@ jobs:
 | `coverage-exclude` | generated code | Globs of files that do not count, separated by spaces. |
 | `define-files` | empty (off) | The JSON files for `--dart-define-from-file`, one per flavour, separated by spaces. See [The define files](#the-define-files). |
 | `define-optional` | empty | Keys that may be missing from some of those files, separated by spaces. |
+| `define-source` | empty (off) | Directories or files of Dart code, usually `lib`, separated by spaces. The keys the code asks for are compared with the define files. Needs `define-files`. |
 | `ci-tools-directory` | `tool/ci_tools` | Where you copied the tool to. |
 | `timeout-minutes` | `15` | |
 
@@ -247,7 +248,7 @@ It checks three things:
 - A key has the same kind of value in every file where it is: text, a whole number or `true`/`false`. `"true"` in quotes is text.
 - Every value is one of those three. A list, an object, `null` and a number with a fraction are reported.
 
-The report names keys and kinds of values. It never prints a value. On GitHub Actions it is also added to the summary page of the run. Exit codes: `0` the files agree, `1` they do not, `2` wrong arguments or a file that is not a JSON object.
+The report names keys and kinds of values. It never prints a value. On GitHub Actions it is also added to the summary page of the run. Exit codes: `0` everything agrees, `1` it does not, `2` wrong arguments, a file that is not a JSON object or a source path that does not exist.
 
 In the checks, give the files to `flutter-checks.yml`, with paths that start at the working directory:
 
@@ -258,11 +259,48 @@ jobs:
     with:
       define-files: config/dev.json config/staging.json config/prod.json
       define-optional: DEBUG_MENU
+      define-source: lib
 ```
 
-The step runs before the dependencies are installed, so a forgotten key fails the pull request in the first seconds. This repository does it for the two files in `example/config`.
+The step runs before the dependencies are installed, so a forgotten key fails the pull request in the first seconds. This repository does it for the two files in `example/config` and the code in `example/lib`.
 
-Two limits. The tool reads JSON files; `--dart-define-from-file` also takes `.env` files, and those are not read here. And it compares the files with each other, not with the code: a key that no file has and the app asks for is not found.
+### The keys the code asks for
+
+Files that agree with each other can still disagree with the code. `String.fromEnvironment('API_URI')` with a typing mistake in the name builds, and every flavour runs with the default value. With `--source` the tool also reads the Dart code and compares its calls of `String.fromEnvironment`, `int.fromEnvironment`, `bool.fromEnvironment` and `bool.hasEnvironment` with the files:
+
+```sh
+dart run tool/ci_tools/bin/check_defines.dart --source lib config/dev.json config/prod.json
+```
+
+```
+### Defines the code asks for
+
+Failed: 2 problems.
+
+- "API_URI" is read in lib/src/api.dart:8 with String.fromEnvironment and is in no define file. The app would always use its default value.
+- "RETRIES" is read in lib/src/api.dart:9 with int.fromEnvironment, but its value in config/prod.json is text that is not a whole number. The app would use its default value there.
+
+| Key | Read with | Where |
+| --- | --- | --- |
+| `API_URI` | `String.fromEnvironment` | `lib/src/api.dart:8` |
+| `RETRIES` | `int.fromEnvironment` | `lib/src/api.dart:9` |
+
+In the files and not asked for by the code that was searched: `API_URL`.
+```
+
+Two things fail the check:
+
+- The code asks for a key that no file has. A key named with `--optional` may be in no file, for example one that is only set by hand with `--dart-define`.
+- The code reads a key with `int.fromEnvironment` or `bool.fromEnvironment` and a file has a value that cannot be read that way. `"30"` in quotes can be read as a number and `"true"` as true/false, because every define reaches the app as text; `"30s"` and `"yes"` cannot. Reading a number with `String.fromEnvironment` is fine.
+
+Two things are listed and do not fail it:
+
+- A key that is in the files and that the code does not ask for. A Gradle script or an Xcode build setting can read a define as well, and the tool does not look there.
+- A call whose key is not one plain text, such as `String.fromEnvironment(name)` or `'PRE_$suffix'`. The tool reads the code and does not run it, so it names the place and leaves it at that.
+
+Comments and the text of strings are not searched, so a call that is only mentioned in a doc comment does not count. The code is read as text, without the analyzer: a call through a tear-off (`const read = String.fromEnvironment;`) is not seen.
+
+Two limits. The tool reads JSON files; `--dart-define-from-file` also takes `.env` files, and those are not read here. And only Dart code is read, not the native build files of Android and iOS.
 
 A define file is not a place for a secret. Its values are compiled into the app and can be read out of it again, and the file is committed.
 
@@ -287,6 +325,8 @@ A define file is not a place for a secret. Its values are compiled into the app 
 - **A newer Flutter does not fail a run.** Exit code `1` of the check is turned into an output, and only `2` stops the job. A red scheduled run would say "the check is broken", which is a different message from "there is something to update".
 - **The define files are compared with each other, without a schema file.** A list of expected keys would be a third place to keep up to date. The files of the other flavours already say what is expected.
 - **A different kind of value is a problem, not only a missing key.** `bool.fromEnvironment` gives its default for a value that is not `true` or `false`, and `int.fromEnvironment` does the same for text that is not a number. Like a missing key, that builds without a warning.
+- **The code is read as text, not with the analyzer.** Finding `String.fromEnvironment('KEY')` needs comments and strings to be skipped and nothing else. A small scanner does that, the tool stays without dependencies, and it runs before `pub get`. What it cannot name it lists instead of guessing.
+- **A key the code does not ask for is listed, not failed.** A define can be read by a Gradle script as well. A check that fails for something that works gets switched off.
 - **The report of the define files never shows a value.** The summary page of a run is read by more people than the file, and the table is useful without the values.
 - **The build number is not part of the comparison.** `1.4.0+37` in the pubspec matches the tag `v1.4.0`: the number after the `+` belongs to one build, and CI will set it. A tag with a build number is rejected for the same reason.
 
@@ -305,7 +345,7 @@ dart format --output=none --set-exit-if-changed .
 flutter analyze --fatal-infos
 flutter test --coverage
 dart run ../tool/ci_tools/bin/check_coverage.dart --min 90
-dart run ../tool/ci_tools/bin/check_defines.dart config/dev.json config/prod.json
+dart run ../tool/ci_tools/bin/check_defines.dart --source lib config/dev.json config/prod.json
 ```
 
 ## Roadmap
