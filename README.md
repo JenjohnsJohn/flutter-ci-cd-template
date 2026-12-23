@@ -370,14 +370,22 @@ Listed, and not counted as problems:
 - "welcome" in lib/l10n/app_fr.arb does not use {name}.
 ```
 
-Four things fail the check:
+Five things fail the check:
 
 - A message of the template that a translation does not have. An empty text counts as not there. With `--allow-untranslated` it is listed and does not fail, for a team that merges the English text first and gets the translations later.
 - A message in a translation that the template does not have, usually what is left of a key that was renamed.
 - A placeholder in a translation that the template message does not have. `{count}` inside the cases of a plural or a select is read as well as a plain `{name}`.
 - A message whose braces do not add up, such as `Hello {name`.
+- A plural or a select without the case `other`, in the template or in a translation: `{count, plural, one{One seat}}` has no text for 2. The message syntax asks for `other` in every plural, select and selectordinal, also in a select that names every value in use today.
 
-One thing is listed and does not fail it: a translation that leaves out a placeholder of the template. "Hello {name}" can be "Willkommen" in another language, and it can be a mistake. The tool cannot tell which.
+```
+- "seatsLeft" in lib/l10n/app_de.arb has a plural on {count} without the case `other`, the text for every value that the other cases do not name.
+```
+
+Two things are listed and do not fail it:
+
+- A translation that leaves out a placeholder of the template. "Hello {name}" can be "Willkommen" in another language, and it can be a mistake. The tool cannot tell which.
+- An `@key` entry whose message `key` is not in the same file, usually what is left when a message was renamed or removed and its description stayed. Nothing reads it, so it is listed and no more. Entries of the file itself, such as `@@locale`, are left alone.
 
 The directory is `lib/l10n` and the template `app_en.arb` when nothing else is said, as for `flutter gen-l10n`; `--template app_de.arb` names another file of the directory. The tool does not read `l10n.yaml`, so a project that sets `arb-dir`, `template-arb-file` or `use-escaping` there says the same to the tool. With `--use-escaping`, text between single quotes that starts with a brace is plain text, and `''` is one quote.
 
@@ -395,7 +403,7 @@ jobs:
 
 The step reads the `.arb` files and nothing else, so it runs before the dependencies are installed. This repository does it for the two files in `example/lib/l10n`. The example app does not generate its localisations from them: they are there so that the step runs on real files in every pull request.
 
-What the tool does not check: that a plural has the cases its language needs, that the text between the braces of a date or a number is a format that exists, and the `@` entries that describe a message.
+What the tool does not check: that a plural has the cases its language needs beyond `other` (`few` and `many` in Polish, for example), that the text between the braces of a date or a number is a format that exists, and what stands inside an `@` entry, such as the type of a placeholder.
 
 ## Decisions
 
@@ -425,6 +433,7 @@ What the tool does not check: that a plural has the cases its language needs, th
 - **The translations are compared with the template, not with each other.** The generated code is made from the template file, so that file says which messages exist. A key that only a translation has is a leftover, and it is reported as one.
 - **A missing translation fails the check unless the caller says otherwise.** The build does not fail for it, so without the check the first person to see the English sentence in the German app is a user. A team that translates after merging turns that one part off and still gets the list.
 - **A placeholder that is left out is listed, not failed.** Some sentences do not need the name in every language. A placeholder the template does not have is always wrong, and that one fails.
+- **A plural without `other` fails, and the other cases are not judged.** `other` is the one case every language has, so its absence is a mistake in any file. Which of `one`, `few` and `many` a language needs is a table per language, and this tool does not carry one.
 - **The build number is not part of the comparison.** `1.4.0+37` in the pubspec matches the tag `v1.4.0`: the number after the `+` belongs to one build, and CI will set it. A tag with a build number is rejected for the same reason.
 
 ## Run it locally

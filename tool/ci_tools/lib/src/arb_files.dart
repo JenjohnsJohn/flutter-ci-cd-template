@@ -6,8 +6,10 @@ class ArbFile {
     required this.path,
     required Map<String, String> messages,
     List<String> problems = const [],
+    List<String> withoutMessage = const [],
   }) : messages = Map.unmodifiable(messages),
-       problems = List.unmodifiable(problems);
+       problems = List.unmodifiable(problems),
+       withoutMessage = List.unmodifiable(withoutMessage);
 
   final String path;
 
@@ -17,6 +19,11 @@ class ArbFile {
 
   /// What is wrong inside this file, without looking at the other files.
   final List<String> problems;
+
+  /// The `@key` entries whose message `key` is not in this file, with their
+  /// `@`, in the order of the file. Entries of the file itself, such as
+  /// `@@locale`, are never listed.
+  final List<String> withoutMessage;
 }
 
 /// Reads [contents], the text of an `.arb` file.
@@ -41,27 +48,47 @@ ArbFile parseArbFile(String contents, {required String path}) {
 
   final messages = <String, String>{};
   final problems = <String>[];
+  final withoutMessage = <String>[];
   for (final MapEntry(:key, :value) in json.entries) {
-    if (key.startsWith('@')) continue;
+    if (key.startsWith('@')) {
+      if (!key.startsWith('@@') && !json.containsKey(key.substring(1))) {
+        withoutMessage.add(key);
+      }
+      continue;
+    }
     if (value is String) {
       messages[key] = value;
     } else {
       problems.add('"$key" in $path is not text. A message is one text.');
     }
   }
-  return ArbFile(path: path, messages: messages, problems: problems);
+  return ArbFile(
+    path: path,
+    messages: messages,
+    problems: problems,
+    withoutMessage: withoutMessage,
+  );
 }
 
 /// The placeholders of one message, or why it could not be read.
 class MessagePlaceholders {
-  const MessagePlaceholders(this.names) : error = null;
+  const MessagePlaceholders(this.names, {this.withoutOther = const {}})
+    : error = null;
 
-  const MessagePlaceholders.unreadable(String this.error) : names = const {};
+  const MessagePlaceholders.unreadable(String this.error)
+    : names = const {},
+      withoutOther = const {};
 
   /// The names between braces: `name` of `{name}` and `count` of
   /// `{count, plural, ...}`, also those inside the cases of a plural or a
   /// select.
   final Set<String> names;
+
+  /// The plurals and selects that have no `other` case: the name between
+  /// the braces and its kind (`plural`, `select` or `selectordinal`). The
+  /// ICU message syntax asks for `other` in every one of them, also in a
+  /// select that names every value in use today.
+  final Map<String, String> withoutOther;
 
   /// What is wrong with the braces of the message, or null.
   final String? error;
@@ -83,7 +110,7 @@ MessagePlaceholders readPlaceholders(
   } on FormatException catch (error) {
     return MessagePlaceholders.unreadable(error.message);
   }
-  return MessagePlaceholders(reader.names);
+  return MessagePlaceholders(reader.names, withoutOther: reader.withoutOther);
 }
 
 class _Reader {
@@ -92,9 +119,12 @@ class _Reader {
   final String _text;
   final bool useEscaping;
   final names = <String>{};
+  final withoutOther = <String, String>{};
   var _at = 0;
 
   static final _name = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
+  static final _space = RegExp(r'\s+');
+  static const _withCases = {'plural', 'select', 'selectordinal'};
 
   bool get _done => _at >= _text.length;
 
@@ -156,16 +186,24 @@ class _Reader {
 
     // After the name: the type, and for a plural or a select its cases.
     _at++;
+    final type = _upTo(',{}').trim();
+    final cases = _withCases.contains(type) ? <String>{} : null;
     while (true) {
-      _upTo('{}');
+      // What stands before the { of a case: `, one`, ` =0`, ` other`, and
+      // before the first case of a plural perhaps `, offset:1 one`.
+      final before = _upTo('{}');
       if (_done) throw const FormatException('has a { that is never closed');
       if (_text[_at] == '}') {
         _at++;
-        return;
+        break;
       }
+      cases?.add(before.replaceAll(',', ' ').trim().split(_space).last);
       _at++;
       text(depth: depth + 1);
       _at++;
+    }
+    if (cases != null && !cases.contains('other')) {
+      withoutOther.putIfAbsent(name, () => type);
     }
   }
 
@@ -282,9 +320,11 @@ class ArbResult {
 /// - a message of a translation that the template does not have.
 /// - a translation with a placeholder the template message does not have.
 /// - a message whose braces cannot be read.
+/// - a plural or a select without the case `other`, in any file.
 ///
-/// A translation that leaves out a placeholder of the template is a note:
-/// it can be what the translator meant.
+/// Notes: a translation that leaves out a placeholder of the template, which
+/// can be what the translator meant, and an `@key` entry whose message is
+/// not in its file.
 ArbResult checkArbFiles(
   ArbFile template,
   List<ArbFile> translations, {
@@ -305,7 +345,9 @@ ArbResult checkArbFiles(
     if (read.error != null) {
       problems.add('"$key" in ${template.path} ${read.error}.');
     }
+    problems.addAll(_withoutOther(key, template.path, read));
   }
+  if (template.withoutMessage.isNotEmpty) notes.add(_withoutMessage(template));
 
   final counts = <ArbFileCount>[];
   for (final file in translations) {
@@ -341,6 +383,7 @@ ArbResult checkArbFiles(
         problems.add('"$key" in ${file.path} ${read.error}.');
         continue;
       }
+      problems.addAll(_withoutOther(key, file.path, read));
       final wanted = expected[key];
       if (wanted == null) continue;
       final unknown = read.names.difference(wanted).toList()..sort();
@@ -358,6 +401,8 @@ ArbResult checkArbFiles(
         );
       }
     }
+
+    if (file.withoutMessage.isNotEmpty) notes.add(_withoutMessage(file));
 
     counts.add(
       ArbFileCount(
@@ -388,6 +433,26 @@ ArbResult checkArbFiles(
 /// Whether [key] of [file] was already reported as not being text.
 bool _broken(ArbFile file, String key) =>
     file.problems.any((problem) => problem.startsWith('"$key" in '));
+
+/// One problem for every plural or select of the message without `other`.
+Iterable<String> _withoutOther(
+  String key,
+  String path,
+  MessagePlaceholders read,
+) => [
+  for (final MapEntry(key: name, value: kind) in read.withoutOther.entries)
+    '"$key" in $path has a $kind on {$name} without the case `other`, the '
+        'text for every value that the other cases do not name.',
+];
+
+/// The note about the `@key` entries of [file] without a message.
+String _withoutMessage(ArbFile file) {
+  final entries = file.withoutMessage;
+  return '${file.path} describes ${_count(entries.length, 'message')} it '
+      'does not have: ${_keys(entries)}. '
+      '${entries.length == 1 ? 'It is' : 'They are'} usually what is left of '
+      'a key that was renamed or removed.';
+}
 
 String _keys(List<String> keys) => keys.map((key) => '`$key`').join(', ');
 
