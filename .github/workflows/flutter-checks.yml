@@ -48,6 +48,10 @@ on:
         description: Keys that may be missing from some of the define files, separated by spaces.
         type: string
         default: ''
+      define-source:
+        description: Directories or files of Dart code, usually lib, separated by spaces and relative to the working directory. The keys the code asks for with fromEnvironment are compared with the define files. Empty turns this part off. Needs define-files.
+        type: string
+        default: ''
       ci-tools-directory:
         description: Where tool/ci_tools of this template lives in the calling repository.
         type: string
@@ -109,12 +113,15 @@ jobs:
 
       # The files for --dart-define-from-file, one per flavour, have to name
       # the same keys. A key that is missing from one file does not fail the
-      # build of that flavour: the app is built with its default value.
+      # build of that flavour: the app is built with its default value. With
+      # define-source the same is true for a key the code asks for and no
+      # file has, for example after a typing mistake in the name.
       - name: Check define files
         if: inputs.define-files != ''
         env:
           DEFINE_FILES: ${{ inputs.define-files }}
           DEFINE_OPTIONAL: ${{ inputs.define-optional }}
+          DEFINE_SOURCE: ${{ inputs.define-source }}
           CI_TOOLS: ${{ inputs.ci-tools-directory }}
           WORKING_DIRECTORY: ${{ inputs.working-directory }}
         run: |
@@ -125,6 +132,9 @@ jobs:
           set -f
           for key in $DEFINE_OPTIONAL; do
             args+=(--optional "$key")
+          done
+          for source in $DEFINE_SOURCE; do
+            args+=(--source "$source")
           done
           for file in $DEFINE_FILES; do
             args+=("$file")
