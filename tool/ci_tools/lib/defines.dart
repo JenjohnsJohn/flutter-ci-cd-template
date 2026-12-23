@@ -4,3 +4,4 @@ library;
 
 export 'src/define_files.dart';
 export 'src/define_reads.dart';
+export 'src/env_define_files.dart';

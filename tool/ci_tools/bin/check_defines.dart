@@ -17,9 +17,10 @@ Usage: dart run bin/check_defines.dart [--optional <key>]... [--source <path>]..
                      Its calls of String.fromEnvironment, int.fromEnvironment,
                      bool.fromEnvironment and bool.hasEnvironment are compared
                      with the files. May be given several times.
-  file               A JSON file with the defines of one flavour.
+  file               The defines of one flavour, as a JSON file or as a .env
+                     file with one KEY=value per line.
 
-Exit codes: 0 everything agrees, 1 it does not, 2 wrong arguments, a file that is not a JSON object or a source path that does not exist.''';
+Exit codes: 0 everything agrees, 1 it does not, 2 wrong arguments, a file that cannot be read or a source path that does not exist.''';
 
 Future<void> main(List<String> arguments) async {
   final optional = <String>{};
@@ -53,7 +54,7 @@ Future<void> main(List<String> arguments) async {
     final file = File(path);
     if (!file.existsSync()) _fail('$path does not exist');
     try {
-      files.add(parseDefineFile(file.readAsStringSync(), path: path));
+      files.add(readDefineFile(file.readAsStringSync(), path: path));
     } on FileSystemException catch (error) {
       _fail('$path: ${error.message}');
     } on FormatException catch (error) {

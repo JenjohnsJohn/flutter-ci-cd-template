@@ -99,6 +99,53 @@ void main() {
     expect(list.stderr, contains('must be one JSON object'));
   });
 
+  test('reads .env files, and JSON and .env files together', () {
+    final dev = write(
+      'dev.env',
+      '# local\nAPI_URL=http://localhost\nRETRIES=3\n',
+    );
+    final prod = write('prod.env', 'API_URL="https://example.com" # live\n');
+    final staging = write('staging.json', '{"API_URL": "x", "RETRIES": 5}');
+
+    final result = run([dev, prod, staging]);
+
+    expect(result.exitCode, 1);
+    expect(result.stdout, contains('Failed: 1 problem.'));
+    expect(result.stdout, contains('"RETRIES" is in $dev but not in $prod'));
+    expect(
+      result.stdout,
+      contains('| `RETRIES` | number | missing | number |'),
+    );
+  });
+
+  test('exit code 2 for a .env line that is not KEY=value', () {
+    final result = run([write('dev.env', 'API_URL=a\nexport TOKEN=s3cret\n')]);
+
+    expect(result.exitCode, 2);
+    expect(result.stderr, contains('dev.env, line 2 is not KEY=value'));
+    expect(result.stderr, isNot(contains('s3cret')));
+  });
+
+  test('--source reads a number from a .env file', () {
+    final dev = write('dev.env', 'RETRIES=3\n');
+    final prod = write('prod.env', 'RETRIES=three\n');
+    File('${temp.path}/lib/net.dart')
+      ..createSync(recursive: true)
+      ..writeAsStringSync("const r = int.fromEnvironment('RETRIES');");
+
+    final result = run(['--source', '${temp.path}/lib', dev, prod]);
+
+    expect(result.exitCode, 1);
+    expect(
+      result.stdout,
+      contains('"RETRIES" is a number in $dev and text in $prod.'),
+    );
+    expect(
+      result.stdout,
+      contains('with int.fromEnvironment, but its value in $prod is text'),
+    );
+  });
+
   group('--source', () {
     String source(String name, String text) {
       final file = File('${temp.path}/lib/$name')

@@ -41,7 +41,7 @@ on:
         type: string
         default: '**/*.g.dart **/*.freezed.dart **/l10n/generated/**'
       define-files:
-        description: The JSON files for --dart-define-from-file, one per flavour, separated by spaces and relative to the working directory. They are compared with each other. Empty turns the check off.
+        description: The files for --dart-define-from-file, one per flavour, JSON or .env, separated by spaces and relative to the working directory. They are compared with each other. Empty turns the check off.
         type: string
         default: ''
       define-optional:
