@@ -1,0 +1,21 @@
+{
+  "@@locale": "en",
+  "appTitle": "CI example",
+  "count": "{value} of {max}",
+  "@count": {
+    "description": "How far the counter is.",
+    "placeholders": {
+      "value": {"type": "int"},
+      "max": {"type": "int"}
+    }
+  },
+  "addOne": "Add one",
+  "startAgain": "Start again",
+  "stepsLeft": "{left, plural, =0{The counter is full} =1{One more step} other{{left} more steps}}",
+  "@stepsLeft": {
+    "description": "Below the button.",
+    "placeholders": {
+      "left": {"type": "int"}
+    }
+  }
+}

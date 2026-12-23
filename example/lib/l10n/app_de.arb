@@ -1,0 +1,8 @@
+{
+  "@@locale": "de",
+  "appTitle": "CI-Beispiel",
+  "count": "{value} von {max}",
+  "addOne": "Eins dazu",
+  "startAgain": "Von vorn",
+  "stepsLeft": "{left, plural, =0{Der Zähler ist voll} =1{Noch ein Schritt} other{Noch {left} Schritte}}"
+}
