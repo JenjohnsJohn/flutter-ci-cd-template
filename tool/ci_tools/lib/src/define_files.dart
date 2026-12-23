@@ -24,8 +24,10 @@ class DefineFile {
     required this.path,
     required Map<String, DefineType> types,
     List<String> problems = const [],
+    Map<String, DefineType> textAlsoReadableAs = const {},
   }) : types = Map.unmodifiable(types),
-       problems = List.unmodifiable(problems);
+       problems = List.unmodifiable(problems),
+       _textAlsoReadableAs = Map.unmodifiable(textAlsoReadableAs);
 
   final String path;
 
@@ -34,6 +36,24 @@ class DefineFile {
 
   /// What is wrong inside this file, without looking at the other files.
   final List<String> problems;
+
+  /// For a key whose value is a whole number or `true`/`false` written in
+  /// quotes: the kind it can be read as besides text.
+  final Map<String, DefineType> _textAlsoReadableAs;
+
+  /// Whether the app gets the value of [key] in this file when it reads it
+  /// as [type], and not its default value.
+  ///
+  /// Everything can be read as text. A text value can be read as a number
+  /// when it is a whole number in quotes (`"30"`), and as true/false when it
+  /// is `"true"` or `"false"`. False for a key the file does not have.
+  bool canBeReadAs(String key, DefineType type) {
+    final has = types[key];
+    if (has == null) return false;
+    return type == DefineType.text ||
+        has == type ||
+        (has == DefineType.text && _textAlsoReadableAs[key] == type);
+  }
 }
 
 /// Reads [contents], the text of a JSON define file.
@@ -59,6 +79,7 @@ DefineFile parseDefineFile(String contents, {required String path}) {
   }
 
   final types = <String, DefineType>{};
+  final textAlsoReadableAs = <String, DefineType>{};
   final problems = <String>[];
   for (final MapEntry(:key, :value) in json.entries) {
     if (key.trim().isEmpty) {
@@ -68,6 +89,12 @@ DefineFile parseDefineFile(String contents, {required String path}) {
     switch (value) {
       case String():
         types[key] = DefineType.text;
+        // What int.fromEnvironment and bool.fromEnvironment make of it.
+        if (value == 'true' || value == 'false') {
+          textAlsoReadableAs[key] = DefineType.boolean;
+        } else if (int.tryParse(value) != null) {
+          textAlsoReadableAs[key] = DefineType.number;
+        }
       case bool():
         types[key] = DefineType.boolean;
       case int():
@@ -88,7 +115,12 @@ DefineFile parseDefineFile(String contents, {required String path}) {
         problems.add('"$key" in $path is an object. ${_scalarsOnly()}');
     }
   }
-  return DefineFile(path: path, types: types, problems: problems);
+  return DefineFile(
+    path: path,
+    types: types,
+    problems: problems,
+    textAlsoReadableAs: textAlsoReadableAs,
+  );
 }
 
 String _scalarsOnly() => 'A define is text, a whole number or true/false.';
