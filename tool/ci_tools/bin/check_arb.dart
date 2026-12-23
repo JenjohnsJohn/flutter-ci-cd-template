@@ -4,8 +4,9 @@ import 'package:ci_tools/arb.dart';
 
 const _usage = '''
 Fails when a translation (.arb file) does not have every message of the
-template file, has a message the template does not have, or uses a
-placeholder the template message does not have.
+template file, has a message the template does not have, uses a
+placeholder the template message does not have, or has a plural or a select
+without the case "other".
 
 Usage: dart run bin/check_arb.dart [--template <name>] [--allow-untranslated] [--use-escaping] [<directory>]
 
