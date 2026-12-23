@@ -173,4 +173,50 @@ void main() {
     expect(result.exitCode, 0);
     expect(result.stdout, contains('Usage: dart run bin/check_arb.dart'));
   });
+
+  test('exit code 1 for a plural without the case other', () {
+    write(
+      'app_en.arb',
+      '{"seats": "{count, plural, one{One seat} other{{count} seats}}"}',
+    );
+    write('app_de.arb', '{"seats": "{count, plural, one{Ein Platz}}"}');
+
+    final result = run([temp.path]);
+
+    expect(result.exitCode, 1);
+    expect(result.stdout, contains('Failed: 1 problem.'));
+    expect(
+      result.stdout,
+      contains(
+        '- "seats" in ${temp.path}/app_de.arb has a plural on {count} '
+        'without the case `other`',
+      ),
+    );
+    expect(result.stdout, isNot(contains('Ein Platz')));
+  });
+
+  test('an @ entry without its message is listed with exit code 0', () {
+    write('app_en.arb', '{"title": "Bookings", "@oldTitle": {}}');
+    write('app_de.arb', '{"title": "Buchungen"}');
+
+    final result = run([temp.path]);
+
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(result.stdout, contains('Passed: 1 message in 2 files.'));
+    expect(result.stdout, contains('Listed, and not counted as problems:'));
+    expect(
+      result.stdout,
+      contains(
+        '- ${temp.path}/app_en.arb describes 1 message it does not have: '
+        '`@oldTitle`.',
+      ),
+    );
+  });
+
+  test('--help names the case other', () {
+    final result = run(['--help']);
+
+    expect(result.exitCode, 0);
+    expect(result.stdout, contains('without the case "other"'));
+  });
 }
