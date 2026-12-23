@@ -48,6 +48,7 @@ jobs:
       working-directory: example
       min-coverage: 90
       define-files: config/dev.json config/prod.json
+      define-source: lib
 
   # Every pull request answers the question "could this commit be released?":
   # the pubspec version of the example needs its section in the changelog.

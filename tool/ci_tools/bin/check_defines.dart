@@ -6,17 +6,25 @@ const _usage = '''
 Fails when the files for --dart-define-from-file, one per flavour, do not
 have the same keys with the same kind of value.
 
-Usage: dart run bin/check_defines.dart [--optional <key>]... <file> [<file>...]
+With --source it also fails when the code asks for a key that no file has,
+or reads a key as a number or as true/false that a file has as something else.
 
-  --optional <key>   A key that may be missing from some of the files.
-                     May be given several times.
+Usage: dart run bin/check_defines.dart [--optional <key>]... [--source <path>]... <file> [<file>...]
+
+  --optional <key>   A key that may be missing from some of the files, or
+                     from all of them. May be given several times.
+  --source <path>    A directory of Dart code, usually lib, or one Dart file.
+                     Its calls of String.fromEnvironment, int.fromEnvironment,
+                     bool.fromEnvironment and bool.hasEnvironment are compared
+                     with the files. May be given several times.
   file               A JSON file with the defines of one flavour.
 
-Exit codes: 0 the files agree, 1 they do not, 2 wrong arguments or a file that is not a JSON object.''';
+Exit codes: 0 everything agrees, 1 it does not, 2 wrong arguments, a file that is not a JSON object or a source path that does not exist.''';
 
 Future<void> main(List<String> arguments) async {
   final optional = <String>{};
   final paths = <String>[];
+  final sources = <String>[];
 
   for (var i = 0; i < arguments.length; i++) {
     final argument = arguments[i];
@@ -27,6 +35,9 @@ Future<void> main(List<String> arguments) async {
     if (argument == '--optional') {
       if (i + 1 >= arguments.length) _fail('$argument needs a value');
       optional.add(arguments[++i]);
+    } else if (argument == '--source') {
+      if (i + 1 >= arguments.length) _fail('$argument needs a value');
+      sources.add(arguments[++i]);
     } else if (argument.startsWith('-')) {
       _fail('unknown option $argument');
     } else if (paths.contains(argument)) {
@@ -51,7 +62,24 @@ Future<void> main(List<String> arguments) async {
   }
 
   final result = checkDefineFiles(files, optional: optional);
-  final markdown = result.toMarkdown();
+  var markdown = result.toMarkdown();
+  var passed = result.passed;
+
+  if (sources.isNotEmpty) {
+    final reads = <DefineRead>[];
+    for (final path in _dartFiles(sources)) {
+      try {
+        reads.addAll(
+          findDefineReads(File(path).readAsStringSync(), path: path),
+        );
+      } on FileSystemException catch (error) {
+        _fail('$path: ${error.message}');
+      }
+    }
+    final inCode = checkDefineReads(files, reads, optional: optional);
+    markdown = '$markdown\n${inCode.toMarkdown()}';
+    passed = passed && inCode.passed;
+  }
   stdout.write(markdown);
 
   // On GitHub Actions the same text goes to the summary page of the run.
@@ -61,7 +89,37 @@ Future<void> main(List<String> arguments) async {
   }
 
   // Not exit(): the output above has to be flushed first.
-  exitCode = result.passed ? 0 : 1;
+  exitCode = passed ? 0 : 1;
+}
+
+/// The Dart files of [sources], each a directory or a file, sorted within a
+/// directory. Directories whose name starts with a dot are left out.
+List<String> _dartFiles(List<String> sources) {
+  final found = <String>[];
+  for (final source in sources) {
+    if (FileSystemEntity.isFileSync(source)) {
+      found.add(source);
+      continue;
+    }
+    final directory = Directory(source);
+    if (!directory.existsSync()) _fail('$source does not exist');
+    final root = source.endsWith('/')
+        ? source.substring(0, source.length - 1)
+        : source;
+    final inside = <String>[];
+    for (final entity in directory.listSync(recursive: true)) {
+      if (entity is! File) continue;
+      final relative = entity.path
+          .substring(directory.path.length)
+          .replaceAll(r'\', '/')
+          .replaceFirst(RegExp('^/+'), '');
+      if (!relative.endsWith('.dart')) continue;
+      if (relative.split('/').any((part) => part.startsWith('.'))) continue;
+      inside.add('$root/$relative');
+    }
+    found.addAll(inside..sort());
+  }
+  return found;
 }
 
 Never _fail(String message) {
