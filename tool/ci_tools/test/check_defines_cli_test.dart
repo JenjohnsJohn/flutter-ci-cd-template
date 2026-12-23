@@ -99,6 +99,118 @@ void main() {
     expect(list.stderr, contains('must be one JSON object'));
   });
 
+  group('--source', () {
+    String source(String name, String text) {
+      final file = File('${temp.path}/lib/$name')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(text);
+      return file.path;
+    }
+
+    test('exit code 0 when the code asks only for keys of the files', () {
+      final dev = write('dev.json', '{"API_URL": "a", "RETRIES": 3}');
+      source('config.dart', "const a = String.fromEnvironment('API_URL');");
+      source('src/net.dart', "const b = int.fromEnvironment('RETRIES');");
+
+      final result = run(['--source', '${temp.path}/lib', dev]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('Passed: 2 keys in 1 file.'));
+      expect(result.stdout, contains('### Defines the code asks for'));
+      expect(result.stdout, contains('Passed: 2 keys in 2 calls.'));
+      expect(result.stdout, contains('`${temp.path}/lib/src/net.dart:1`'));
+    });
+
+    test('exit code 1 when the code asks for a key that no file has', () {
+      final dev = write('dev.json', '{"API_URL": "a"}');
+      source('config.dart', "\nconst a = String.fromEnvironment('API_URI');");
+
+      final result = run(['--source', '${temp.path}/lib', dev]);
+
+      expect(result.exitCode, 1);
+      expect(result.stdout, contains('Passed: 1 key in 1 file.'));
+      expect(
+        result.stdout,
+        contains(
+          '"API_URI" is read in ${temp.path}/lib/config.dart:2 '
+          'with String.fromEnvironment and is in no define file.',
+        ),
+      );
+    });
+
+    test('exit code 1 when the files disagree and the code is fine', () {
+      final dev = write('dev.json', '{"A": "a", "B": "b"}');
+      final prod = write('prod.json', '{"A": "a"}');
+      source('config.dart', "const a = String.fromEnvironment('A');");
+
+      final result = run(['--source', '${temp.path}/lib', dev, prod]);
+
+      expect(result.exitCode, 1);
+      expect(result.stdout, contains('Passed: 1 key in 1 call.'));
+    });
+
+    test('--optional also covers a key that is in no file', () {
+      final dev = write('dev.json', '{"API_URL": "a"}');
+      final lib = '${temp.path}/lib';
+      source('config.dart', "const a = bool.fromEnvironment('DEBUG_MENU');");
+
+      expect(run(['--source', lib, dev]).exitCode, 1);
+      expect(
+        run(['--optional', 'DEBUG_MENU', '--source', lib, dev]).exitCode,
+        0,
+      );
+    });
+
+    test('takes one file, and several paths', () {
+      final dev = write('dev.json', '{"A": "a"}');
+      final one = source('one.dart', "const a = String.fromEnvironment('A');");
+      final two = source('two.dart', "const b = String.fromEnvironment('B');");
+
+      expect(run(['--source', one, dev]).exitCode, 0);
+      expect(run(['--source', one, '--source', two, dev]).exitCode, 1);
+    });
+
+    test(
+      'reads only Dart files and skips directories that start with a dot',
+      () {
+        final dev = write('dev.json', '{"A": "a"}');
+        source('notes.md', "String.fromEnvironment('IN_NOTES')");
+        source(
+          '.dart_tool/gen.dart',
+          "const x = int.fromEnvironment('HIDDEN');",
+        );
+        source('a.dart', "const a = String.fromEnvironment('A');");
+
+        final result = run(['--source', '${temp.path}/lib', dev]);
+
+        expect(result.exitCode, 0, reason: '${result.stdout}');
+        expect(result.stdout, isNot(contains('IN_NOTES')));
+        expect(result.stdout, isNot(contains('HIDDEN')));
+      },
+    );
+
+    test('the second report goes to the summary as well', () {
+      final dev = write('dev.json', '{"A": "a"}');
+      source('a.dart', "const a = String.fromEnvironment('A');");
+      final summary = '${temp.path}/summary.md';
+
+      run(['--source', '${temp.path}/lib', dev], summary: summary);
+
+      final text = File(summary).readAsStringSync();
+      expect(text, contains('### Define files'));
+      expect(text, contains('### Defines the code asks for'));
+    });
+
+    test('exit code 2 without a value or for a path that does not exist', () {
+      final dev = write('dev.json', '{}');
+
+      expect(run([dev, '--source']).exitCode, 2);
+      final missing = run(['--source', '${temp.path}/nope', dev]);
+      expect(missing.exitCode, 2);
+      expect(missing.stderr, contains('does not exist'));
+    });
+  });
+
   test('--help prints the usage', () {
     final result = run(['--help']);
 
