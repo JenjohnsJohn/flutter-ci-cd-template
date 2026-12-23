@@ -47,7 +47,9 @@ jobs:
     with:
       working-directory: example
       min-coverage: 90
-      define-files: config/dev.json config/prod.json
+      # The example keeps its defines as JSON and as .env files, so both
+      # readers of check_defines run on real files in every pull request.
+      define-files: config/dev.json config/prod.json config/dev.env config/prod.env
       define-source: lib
 
   # Every pull request answers the question "could this commit be released?":

@@ -17,7 +17,7 @@ CI/CD building blocks for Flutter projects, written to be copied into a reposito
 | `.flutter-version` | The Flutter version this repository pins, as its one line. The checks and the version check read it. |
 | `tool/ci_tools` | Small Dart command-line tools: the coverage gate, the release check, the Flutter version check and the check of the define files. No dependencies at run time. |
 | `.github/workflows/ci.yml` | The CI of this repository: tests `ci_tools`, runs the checks on `example/`, and the release workflow and the version check as dry runs. |
-| `example` | A very small Flutter app, so every change to the workflow is tried out before it is merged. `example/config` holds its two define files. |
+| `example` | A very small Flutter app, so every change to the workflow is tried out before it is merged. `example/config` holds its define files, once as JSON and once as `.env`. |
 
 ## Use it
 
@@ -333,6 +333,8 @@ Two things in a `.env` file are reported that Flutter builds without a word:
 
 Two things stop the tool with exit code `2`, because they stop the build too: a line that is not `KEY=value` (`export KEY=value` is one), and a value that starts with `"""`. The message names the file and the number of the line and does not repeat the line.
 
+The example has its two flavours in both forms (`example/config/dev.json`, `dev.env`, `prod.json`, `prod.env`), and the CI of this repository hands all four to the check. An app keeps one form.
+
 A define file is not a place for a secret. Its values are compiled into the app and can be read out of it again, and the file is committed.
 
 ## Decisions
@@ -377,7 +379,7 @@ dart format --output=none --set-exit-if-changed .
 flutter analyze --fatal-infos
 flutter test --coverage
 dart run ../tool/ci_tools/bin/check_coverage.dart --min 90
-dart run ../tool/ci_tools/bin/check_defines.dart --source lib config/dev.json config/prod.json
+dart run ../tool/ci_tools/bin/check_defines.dart --source lib config/dev.json config/prod.json config/dev.env config/prod.env
 ```
 
 ## Roadmap
@@ -386,6 +388,10 @@ dart run ../tool/ci_tools/bin/check_defines.dart --source lib config/dev.json co
 - Use the `build-number` output in the build jobs (`--build-number`)
 - Fastlane lanes for TestFlight and Play internal testing, with a signing guide (placeholders only, no real keys)
 - `codemagic.yaml` with notes on what differs from GitHub Actions
+
+## Problems
+
+Two issue forms ask for what is needed to look into a report: one for [a check with a wrong result](https://github.com/JenjohnsJohn/flutter-ci-cd-template/issues/new?template=wrong_result.yml), one for [a workflow that does not run as described](https://github.com/JenjohnsJohn/flutter-ci-cd-template/issues/new?template=workflow_problem.yml). An input that can run a command, a permission that is too wide or a value that shows up in a log is a security problem: [SECURITY.md](SECURITY.md) says what counts and how to report it.
 
 ## Licence
 

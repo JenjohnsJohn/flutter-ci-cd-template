@@ -1,0 +1,56 @@
+name: A workflow that does not run as described
+description: A reusable workflow fails, skips a step or does something the README does not say.
+labels: [bug]
+body:
+  - type: dropdown
+    id: workflow
+    attributes:
+      label: Which workflow
+      options:
+        - flutter-checks.yml
+        - flutter-release.yml
+        - flutter-version.yml
+    validations:
+      required: true
+  - type: textarea
+    id: caller
+    attributes:
+      label: How it is called
+      description: The job of your workflow that has the `uses:` line, with its `with:` and `permissions:` blocks.
+      render: yaml
+    validations:
+      required: true
+  - type: input
+    id: step
+    attributes:
+      label: The step that went wrong
+      placeholder: "Find the Flutter version"
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: The lines of the log around the problem
+      description: >-
+        A run's log is public in a public repository, but please still read the lines before
+        pasting them and take out anything that names a private repository, a person or a key.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Runner, and where the pubspec is
+      description: The workflows are tried on `ubuntu-latest` with the pubspec in the root or one directory down.
+      placeholder: "ubuntu-latest, app in apps/mobile"
+  - type: markdown
+    attributes:
+      value: >-
+        A problem that lets an input run a command, or shows a value in a log, is not for this
+        form. Please see SECURITY.md.
