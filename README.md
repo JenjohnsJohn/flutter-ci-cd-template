@@ -4,20 +4,20 @@
 
 CI/CD building blocks for Flutter projects, written to be copied into a repository and read in one sitting.
 
-> Status: the pull-request checks, the coverage gate, the release check, the release workflow, the weekly Flutter version check, the one file for the pinned Flutter version and the check of the define files, with each other and with the code, are done. Build and signing lanes are next (see [Roadmap](#roadmap)).
+> Status: the pull-request checks, the coverage gate, the release check, the release workflow, the weekly Flutter version check, the one file for the pinned Flutter version, the check of the define files, with each other and with the code, and the check of the translations are done. Build and signing lanes are next (see [Roadmap](#roadmap)).
 
 ## What is in it
 
 | Path | What it does |
 | --- | --- |
-| `.github/workflows/flutter-checks.yml` | Reusable workflow: install with the lockfile enforced, format, analyze, test, coverage gate. Compares the define files of the flavours with each other and with the code when asked to. |
+| `.github/workflows/flutter-checks.yml` | Reusable workflow: install with the lockfile enforced, format, analyze, test, coverage gate. Compares the define files of the flavours with each other and with the code, and the translations with their template file, when asked to. |
 | `.github/workflows/flutter-release.yml` | Reusable workflow for a release that starts from a tag: release check, release notes, GitHub release. Has a dry run. |
 | `.github/workflows/flutter-version.yml` | Reusable workflow: compares the pinned Flutter version with the newest stable and opens an issue when a newer one is out. Has a dry run. |
 | `.github/workflows/flutter-version-weekly.yml` | Runs the version check every Monday for this repository. |
 | `.flutter-version` | The Flutter version this repository pins, as its one line. The checks and the version check read it. |
-| `tool/ci_tools` | Small Dart command-line tools: the coverage gate, the release check, the Flutter version check and the check of the define files. No dependencies at run time. |
+| `tool/ci_tools` | Small Dart command-line tools: the coverage gate, the release check, the Flutter version check, the check of the define files and the check of the translations. No dependencies at run time. |
 | `.github/workflows/ci.yml` | The CI of this repository: tests `ci_tools`, runs the checks on `example/`, and the release workflow and the version check as dry runs. |
-| `example` | A very small Flutter app, so every change to the workflow is tried out before it is merged. `example/config` holds its define files, once as JSON and once as `.env`. |
+| `example` | A very small Flutter app, so every change to the workflow is tried out before it is merged. `example/config` holds its define files, once as JSON and once as `.env`, and `example/lib/l10n` two `.arb` files. |
 
 ## Use it
 
@@ -56,6 +56,10 @@ jobs:
 | `define-files` | empty (off) | The files for `--dart-define-from-file`, one per flavour, separated by spaces. JSON or `.env`. See [The define files](#the-define-files). |
 | `define-optional` | empty | Keys that may be missing from some of those files, separated by spaces. |
 | `define-source` | empty (off) | Directories or files of Dart code, usually `lib`, separated by spaces. The keys the code asks for are compared with the define files. Needs `define-files`. |
+| `arb-directory` | empty (off) | Directory of the `.arb` files, usually `lib/l10n`. See [The translations](#the-translations). |
+| `arb-template` | `app_en.arb` | The file the messages are written in first, by its name inside that directory. |
+| `arb-allow-untranslated` | `false` | A message without a translation is listed and does not fail the check. |
+| `arb-use-escaping` | `false` | Set it when `l10n.yaml` has `use-escaping: true`. |
 | `ci-tools-directory` | `tool/ci_tools` | Where you copied the tool to. |
 | `timeout-minutes` | `15` | |
 
@@ -337,6 +341,62 @@ The example has its two flavours in both forms (`example/config/dev.json`, `dev.
 
 A define file is not a place for a secret. Its values are compiled into the app and can be read out of it again, and the file is committed.
 
+## The translations
+
+An app that is translated with `flutter gen-l10n` keeps one `.arb` file per language. The messages are written in one of them first, the template, and the others follow. A message that was added to `app_en.arb` and not yet to `app_de.arb` builds, and the German app shows that one text in English. `check_arb` compares every translation with the template:
+
+```sh
+dart run tool/ci_tools/bin/check_arb.dart lib/l10n
+```
+
+```
+### Translations
+
+Failed: 3 problems.
+
+- lib/l10n/app_de.arb has no text for 2 messages of lib/l10n/app_en.arb: `cancelBooking`, `seatsLeft`. The app shows the text of the template there.
+- lib/l10n/app_de.arb has 1 message that lib/l10n/app_en.arb does not have: `oldTitle`. Nothing in the app asks for it.
+- "greeting" in lib/l10n/app_fr.arb uses {nmae}, which the message in lib/l10n/app_en.arb does not have (it has {name}).
+
+| File | Messages | Not translated | Not in the template |
+| --- | ---: | ---: | ---: |
+| `lib/l10n/app_en.arb` (template) | 14 | | |
+| `lib/l10n/app_de.arb` | 12 | 2 | 1 |
+| `lib/l10n/app_fr.arb` | 14 | 0 | 0 |
+
+Listed, and not counted as problems:
+
+- "greeting" in lib/l10n/app_fr.arb does not use {name}.
+- "welcome" in lib/l10n/app_fr.arb does not use {name}.
+```
+
+Four things fail the check:
+
+- A message of the template that a translation does not have. An empty text counts as not there. With `--allow-untranslated` it is listed and does not fail, for a team that merges the English text first and gets the translations later.
+- A message in a translation that the template does not have, usually what is left of a key that was renamed.
+- A placeholder in a translation that the template message does not have. `{count}` inside the cases of a plural or a select is read as well as a plain `{name}`.
+- A message whose braces do not add up, such as `Hello {name`.
+
+One thing is listed and does not fail it: a translation that leaves out a placeholder of the template. "Hello {name}" can be "Willkommen" in another language, and it can be a mistake. The tool cannot tell which.
+
+The directory is `lib/l10n` and the template `app_en.arb` when nothing else is said, as for `flutter gen-l10n`; `--template app_de.arb` names another file of the directory. The tool does not read `l10n.yaml`, so a project that sets `arb-dir`, `template-arb-file` or `use-escaping` there says the same to the tool. With `--use-escaping`, text between single quotes that starts with a brace is plain text, and `''` is one quote.
+
+The report names keys and placeholders and no text of a message. Exit codes: `0` the translations agree with the template, `1` they do not, `2` wrong arguments, no template file or a file that is not JSON.
+
+In the checks, give the directory to `flutter-checks.yml`:
+
+```yaml
+jobs:
+  checks:
+    uses: ./.github/workflows/flutter-checks.yml
+    with:
+      arb-directory: lib/l10n
+```
+
+The step reads the `.arb` files and nothing else, so it runs before the dependencies are installed. This repository does it for the two files in `example/lib/l10n`. The example app does not generate its localisations from them: they are there so that the step runs on real files in every pull request.
+
+What the tool does not check: that a plural has the cases its language needs, that the text between the braces of a date or a number is a format that exists, and the `@` entries that describe a message.
+
 ## Decisions
 
 - **A reusable workflow, not a composite action.** The checks are one job with its own runner, time limit and permissions. `workflow_call` keeps that in one file, and the calling workflow stays a few lines long.
@@ -362,6 +422,9 @@ A define file is not a place for a secret. Its values are compiled into the app 
 - **A key the code does not ask for is listed, not failed.** A define can be read by a Gradle script as well. A check that fails for something that works gets switched off.
 - **A `.env` file is read by Flutter's rules, not by those of a shell or of a dotenv library.** The three do not agree: no `export`, no `$VAR` that is filled in, no `\n` that becomes a line end, and a value with a space needs no quotes. The check is only worth something when it reads what the build reads, so the reader follows the code of the Flutter tool.
 - **The report of the define files never shows a value.** The summary page of a run is read by more people than the file, and the table is useful without the values.
+- **The translations are compared with the template, not with each other.** The generated code is made from the template file, so that file says which messages exist. A key that only a translation has is a leftover, and it is reported as one.
+- **A missing translation fails the check unless the caller says otherwise.** The build does not fail for it, so without the check the first person to see the English sentence in the German app is a user. A team that translates after merging turns that one part off and still gets the list.
+- **A placeholder that is left out is listed, not failed.** Some sentences do not need the name in every language. A placeholder the template does not have is always wrong, and that one fails.
 - **The build number is not part of the comparison.** `1.4.0+37` in the pubspec matches the tag `v1.4.0`: the number after the `+` belongs to one build, and CI will set it. A tag with a build number is rejected for the same reason.
 
 ## Run it locally
@@ -380,6 +443,7 @@ flutter analyze --fatal-infos
 flutter test --coverage
 dart run ../tool/ci_tools/bin/check_coverage.dart --min 90
 dart run ../tool/ci_tools/bin/check_defines.dart --source lib config/dev.json config/prod.json config/dev.env config/prod.env
+dart run ../tool/ci_tools/bin/check_arb.dart lib/l10n
 ```
 
 ## Roadmap
