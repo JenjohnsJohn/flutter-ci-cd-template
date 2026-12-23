@@ -52,6 +52,22 @@ on:
         description: Directories or files of Dart code, usually lib, separated by spaces and relative to the working directory. The keys the code asks for with fromEnvironment are compared with the define files. Empty turns this part off. Needs define-files.
         type: string
         default: ''
+      arb-directory:
+        description: Directory of the .arb files of the translations, usually lib/l10n, relative to the working directory. The translations are compared with the template file. Empty turns the check off.
+        type: string
+        default: ''
+      arb-template:
+        description: Name of the .arb file the messages are written in first, inside arb-directory.
+        type: string
+        default: app_en.arb
+      arb-allow-untranslated:
+        description: A message without a translation is listed and does not fail the check.
+        type: boolean
+        default: false
+      arb-use-escaping:
+        description: Set it when l10n.yaml has use-escaping, so quoted braces are read as text.
+        type: boolean
+        default: false
       ci-tools-directory:
         description: Where tool/ci_tools of this template lives in the calling repository.
         type: string
@@ -141,6 +157,31 @@ jobs:
           done
           cd "$WORKING_DIRECTORY"
           dart run "$tools/bin/check_defines.dart" "${args[@]}"
+
+      # A message that is missing from a translation does not fail the build:
+      # the app shows the text of the template file in that language. The
+      # check reads the .arb files only, so it runs before the install.
+      - name: Check translations
+        if: inputs.arb-directory != ''
+        env:
+          ARB_DIRECTORY: ${{ inputs.arb-directory }}
+          ARB_TEMPLATE: ${{ inputs.arb-template }}
+          ARB_ALLOW_UNTRANSLATED: ${{ inputs.arb-allow-untranslated }}
+          ARB_USE_ESCAPING: ${{ inputs.arb-use-escaping }}
+          CI_TOOLS: ${{ inputs.ci-tools-directory }}
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        run: |
+          dart pub get --directory "$CI_TOOLS"
+          tools=$(cd "$CI_TOOLS" && pwd)
+          args=(--template "$ARB_TEMPLATE")
+          if [ "$ARB_ALLOW_UNTRANSLATED" = true ]; then
+            args+=(--allow-untranslated)
+          fi
+          if [ "$ARB_USE_ESCAPING" = true ]; then
+            args+=(--use-escaping)
+          fi
+          cd "$WORKING_DIRECTORY"
+          dart run "$tools/bin/check_arb.dart" "${args[@]}" "$ARB_DIRECTORY"
 
       # A lockfile that does not match pubspec.yaml fails here instead of
       # being resolved again with whatever is newest today.
