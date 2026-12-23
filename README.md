@@ -53,7 +53,7 @@ jobs:
 | `flutter-channel` | `stable` | |
 | `min-coverage` | `0` (off) | Lowest line coverage in percent that passes. |
 | `coverage-exclude` | generated code | Globs of files that do not count, separated by spaces. |
-| `define-files` | empty (off) | The JSON files for `--dart-define-from-file`, one per flavour, separated by spaces. See [The define files](#the-define-files). |
+| `define-files` | empty (off) | The files for `--dart-define-from-file`, one per flavour, separated by spaces. JSON or `.env`. See [The define files](#the-define-files). |
 | `define-optional` | empty | Keys that may be missing from some of those files, separated by spaces. |
 | `define-source` | empty (off) | Directories or files of Dart code, usually `lib`, separated by spaces. The keys the code asks for are compared with the define files. Needs `define-files`. |
 | `ci-tools-directory` | `tool/ci_tools` | Where you copied the tool to. |
@@ -248,7 +248,7 @@ It checks three things:
 - A key has the same kind of value in every file where it is: text, a whole number or `true`/`false`. `"true"` in quotes is text.
 - Every value is one of those three. A list, an object, `null` and a number with a fraction are reported.
 
-The report names keys and kinds of values. It never prints a value. On GitHub Actions it is also added to the summary page of the run. Exit codes: `0` everything agrees, `1` it does not, `2` wrong arguments, a file that is not a JSON object or a source path that does not exist.
+The report names keys and kinds of values. It never prints a value. On GitHub Actions it is also added to the summary page of the run. Exit codes: `0` everything agrees, `1` it does not, `2` wrong arguments, a file that cannot be read or a source path that does not exist.
 
 In the checks, give the files to `flutter-checks.yml`, with paths that start at the working directory:
 
@@ -300,7 +300,38 @@ Two things are listed and do not fail it:
 
 Comments and the text of strings are not searched, so a call that is only mentioned in a doc comment does not count. The code is read as text, without the analyzer: a call through a tear-off (`const read = String.fromEnvironment;`) is not seen.
 
-Two limits. The tool reads JSON files; `--dart-define-from-file` also takes `.env` files, and those are not read here. And only Dart code is read, not the native build files of Android and iOS.
+One limit: only Dart code is read, not the native build files of Android and iOS.
+
+### `.env` files
+
+`--dart-define-from-file` also takes a file with one `KEY=value` per line, and `check_defines` reads it by the rules of the Flutter tool:
+
+```sh
+dart run tool/ci_tools/bin/check_defines.dart --source lib config/dev.env config/prod.env
+```
+
+```
+# config/prod.env
+API_URL=https://api.example.com
+ANALYTICS=true
+RETRIES=3            # per request
+APP_TITLE="Bookings # beta"
+BUILD_LABEL="2026"
+```
+
+- Flutter decides by the text of a file, not by its name: text that starts with `{` is JSON, everything else is read as lines. The tool does the same. Only a file whose name ends in `.json` is always read as JSON, so that a mistake in it gets a message about JSON.
+- Empty lines and lines that start with `#` do not count. A key is made of letters, digits and `_` and does not start with a digit.
+- A value can stand in `"`, `'` or backquotes. The quotes are taken off and nothing inside them is changed.
+- After a value in quotes, and after a value without quotes that has no space in it, a `#` starts a comment.
+
+Every value of such a file reaches the app as text, so the kind of a value is a matter of how it is written, as in a JSON file. A value without quotes that is a whole number or `true`/`false` counts as that. A value in quotes is text. `RETRIES=3` in one file and `RETRIES=three` in another is reported, and `BUILD_LABEL="2026"` next to `BUILD_LABEL="next"` is not. JSON files and `.env` files can be compared with each other.
+
+Two things in a `.env` file are reported that Flutter builds without a word:
+
+- A key that is in the file twice. The later line wins.
+- A value without quotes that has a space and a `#` in it, such as `APP_TITLE=My app # shown in the header`. Flutter keeps the rest of the line, and the comment becomes part of the title. In quotes it works.
+
+Two things stop the tool with exit code `2`, because they stop the build too: a line that is not `KEY=value` (`export KEY=value` is one), and a value that starts with `"""`. The message names the file and the number of the line and does not repeat the line.
 
 A define file is not a place for a secret. Its values are compiled into the app and can be read out of it again, and the file is committed.
 
@@ -327,6 +358,7 @@ A define file is not a place for a secret. Its values are compiled into the app 
 - **A different kind of value is a problem, not only a missing key.** `bool.fromEnvironment` gives its default for a value that is not `true` or `false`, and `int.fromEnvironment` does the same for text that is not a number. Like a missing key, that builds without a warning.
 - **The code is read as text, not with the analyzer.** Finding `String.fromEnvironment('KEY')` needs comments and strings to be skipped and nothing else. A small scanner does that, the tool stays without dependencies, and it runs before `pub get`. What it cannot name it lists instead of guessing.
 - **A key the code does not ask for is listed, not failed.** A define can be read by a Gradle script as well. A check that fails for something that works gets switched off.
+- **A `.env` file is read by Flutter's rules, not by those of a shell or of a dotenv library.** The three do not agree: no `export`, no `$VAR` that is filled in, no `\n` that becomes a line end, and a value with a space needs no quotes. The check is only worth something when it reads what the build reads, so the reader follows the code of the Flutter tool.
 - **The report of the define files never shows a value.** The summary page of a run is read by more people than the file, and the table is useful without the values.
 - **The build number is not part of the comparison.** `1.4.0+37` in the pubspec matches the tag `v1.4.0`: the number after the `+` belongs to one build, and CI will set it. A tag with a build number is rejected for the same reason.
 
