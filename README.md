@@ -17,7 +17,7 @@ CI/CD building blocks for Flutter projects, written to be copied into a reposito
 | `.flutter-version` | The Flutter version this repository pins, as its one line. The checks and the version check read it. |
 | `tool/ci_tools` | Small Dart command-line tools: the coverage gate, the release check, the Flutter version check, the check of the define files and the check of the translations. No dependencies at run time. |
 | `.github/workflows/ci.yml` | The CI of this repository: tests `ci_tools`, runs the checks on `example/`, and the release workflow and the version check as dry runs. |
-| `example` | A very small Flutter app, so every change to the workflow is tried out before it is merged. `example/config` holds its define files, once as JSON and once as `.env`, and `example/lib/l10n` two `.arb` files. |
+| `example` | A very small Flutter app, so every change to the workflow is tried out before it is merged. `example/config` holds its define files, once as JSON and once as `.env`, and `example/lib/l10n` two `.arb` files, with `example/l10n.yaml` saying where they are. |
 
 ## Use it
 
@@ -57,9 +57,10 @@ jobs:
 | `define-optional` | empty | Keys that may be missing from some of those files, separated by spaces. |
 | `define-source` | empty (off) | Directories or files of Dart code, usually `lib`, separated by spaces. The keys the code asks for are compared with the define files. Needs `define-files`. |
 | `arb-directory` | empty (off) | Directory of the `.arb` files, usually `lib/l10n`. See [The translations](#the-translations). |
-| `arb-template` | `app_en.arb` | The file the messages are written in first, by its name inside that directory. |
+| `arb-l10n-yaml` | empty (not read) | The `l10n.yaml` of `flutter gen-l10n`. Turns the check on and gives it directory, template and escaping. |
+| `arb-template` | what `l10n.yaml` names, else `app_en.arb` | The file the messages are written in first, by its name inside that directory. |
 | `arb-allow-untranslated` | `false` | A message without a translation is listed and does not fail the check. |
-| `arb-use-escaping` | `false` | Set it when `l10n.yaml` has `use-escaping: true`. |
+| `arb-use-escaping` | `false` | Set it when `l10n.yaml` has `use-escaping: true` and `arb-l10n-yaml` is not used. |
 | `ci-tools-directory` | `tool/ci_tools` | Where you copied the tool to. |
 | `timeout-minutes` | `15` | |
 
@@ -382,16 +383,29 @@ Five things fail the check:
 - "seatsLeft" in lib/l10n/app_de.arb has a plural on {count} without the case `other`, the text for every value that the other cases do not name.
 ```
 
-Two things are listed and do not fail it:
+Three things are listed and do not fail it:
 
 - A translation that leaves out a placeholder of the template. "Hello {name}" can be "Willkommen" in another language, and it can be a mistake. The tool cannot tell which.
 - An `@key` entry whose message `key` is not in the same file, usually what is left when a message was renamed or removed and its description stayed. Nothing reads it, so it is listed and no more. Entries of the file itself, such as `@@locale`, are left alone.
+- A placeholder that the `@key` entry describes under `placeholders` and the message of the same file does not use, usually what is left when the text was changed and its description was not.
 
-The directory is `lib/l10n` and the template `app_en.arb` when nothing else is said, as for `flutter gen-l10n`; `--template app_de.arb` names another file of the directory. The tool does not read `l10n.yaml`, so a project that sets `arb-dir`, `template-arb-file` or `use-escaping` there says the same to the tool. With `--use-escaping`, text between single quotes that starts with a brace is plain text, and `''` is one quote.
+```
+- "@greeting" in lib/l10n/app_en.arb describes {day}, which the message does not use.
+```
 
-The report names keys and placeholders and no text of a message. Exit codes: `0` the translations agree with the template, `1` they do not, `2` wrong arguments, no template file or a file that is not JSON.
+The directory is `lib/l10n` and the template `app_en.arb` when nothing else is said, as for `flutter gen-l10n`; `--template app_de.arb` names another file of the directory. With `--use-escaping`, text between single quotes that starts with a brace is plain text, and `''` is one quote.
 
-In the checks, give the directory to `flutter-checks.yml`:
+A project that sets `arb-dir`, `template-arb-file` or `use-escaping` in its `l10n.yaml` does not have to say it twice:
+
+```sh
+dart run tool/ci_tools/bin/check_arb.dart --l10n-yaml l10n.yaml
+```
+
+The tool takes those three options from the file. `arb-dir` counts from the directory of `l10n.yaml`, wherever the tool is started. What the command line says wins: a directory, `--template`, `--use-escaping`. The file is read line by line as `key: value` and not as YAML in full, which is enough for a file of flat options; one of the three keys that stands there twice, has no value on its line, or a `use-escaping` that is neither `true` nor `false`, ends the run with exit code `2` and a message that says which. Without `--l10n-yaml` no `l10n.yaml` is read, also when one lies next to the `pubspec.yaml`.
+
+The report names keys and placeholders and no text of a message. Exit codes: `0` the translations agree with the template, `1` they do not, `2` wrong arguments, no template file, a file that is not JSON or an `l10n.yaml` that cannot be used.
+
+In the checks, give the directory to `flutter-checks.yml`, or the `l10n.yaml`:
 
 ```yaml
 jobs:
@@ -399,11 +413,13 @@ jobs:
     uses: ./.github/workflows/flutter-checks.yml
     with:
       arb-directory: lib/l10n
+      # or, for a project with an l10n.yaml:
+      # arb-l10n-yaml: l10n.yaml
 ```
 
-The step reads the `.arb` files and nothing else, so it runs before the dependencies are installed. This repository does it for the two files in `example/lib/l10n`. The example app does not generate its localisations from them: they are there so that the step runs on real files in every pull request.
+With both, the directory of the input is used and the rest comes from the file. The step reads the `.arb` files and `l10n.yaml` and nothing else, so it runs before the dependencies are installed. This repository does it for the two files in `example/lib/l10n`, found through `example/l10n.yaml`. The example app does not generate its localisations from them: the files are there so that the step runs on real files in every pull request.
 
-What the tool does not check: that a plural has the cases its language needs beyond `other` (`few` and `many` in Polish, for example), that the text between the braces of a date or a number is a format that exists, and what stands inside an `@` entry, such as the type of a placeholder.
+What the tool does not check: that a plural has the cases its language needs beyond `other` (`few` and `many` in Polish, for example), that the text between the braces of a date or a number is a format that exists, and what stands inside an `@` entry beyond the names of its placeholders, such as the type of a placeholder.
 
 ## Decisions
 
