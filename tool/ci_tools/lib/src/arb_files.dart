@@ -7,9 +7,11 @@ class ArbFile {
     required Map<String, String> messages,
     List<String> problems = const [],
     List<String> withoutMessage = const [],
+    Map<String, Set<String>> described = const {},
   }) : messages = Map.unmodifiable(messages),
        problems = List.unmodifiable(problems),
-       withoutMessage = List.unmodifiable(withoutMessage);
+       withoutMessage = List.unmodifiable(withoutMessage),
+       described = Map.unmodifiable(described);
 
   final String path;
 
@@ -24,6 +26,12 @@ class ArbFile {
   /// `@`, in the order of the file. Entries of the file itself, such as
   /// `@@locale`, are never listed.
   final List<String> withoutMessage;
+
+  /// The placeholders that the `@key` entry of a message describes: the
+  /// names under its `placeholders`, by the key of the message. A message
+  /// without such an entry, or with one that describes no placeholder, is
+  /// not in the map.
+  final Map<String, Set<String>> described;
 }
 
 /// Reads [contents], the text of an `.arb` file.
@@ -49,10 +57,17 @@ ArbFile parseArbFile(String contents, {required String path}) {
   final messages = <String, String>{};
   final problems = <String>[];
   final withoutMessage = <String>[];
+  final described = <String, Set<String>>{};
   for (final MapEntry(:key, :value) in json.entries) {
     if (key.startsWith('@')) {
-      if (!key.startsWith('@@') && !json.containsKey(key.substring(1))) {
+      if (key.startsWith('@@')) continue;
+      if (!json.containsKey(key.substring(1))) {
         withoutMessage.add(key);
+      } else if (value is Map<String, Object?>) {
+        final placeholders = value['placeholders'];
+        if (placeholders is Map<String, Object?> && placeholders.isNotEmpty) {
+          described[key.substring(1)] = placeholders.keys.toSet();
+        }
       }
       continue;
     }
@@ -67,6 +82,7 @@ ArbFile parseArbFile(String contents, {required String path}) {
     messages: messages,
     problems: problems,
     withoutMessage: withoutMessage,
+    described: described,
   );
 }
 
@@ -323,8 +339,9 @@ class ArbResult {
 /// - a plural or a select without the case `other`, in any file.
 ///
 /// Notes: a translation that leaves out a placeholder of the template, which
-/// can be what the translator meant, and an `@key` entry whose message is
-/// not in its file.
+/// can be what the translator meant, an `@key` entry whose message is not
+/// in its file, and an `@key` entry that describes a placeholder its
+/// message does not use.
 ArbResult checkArbFiles(
   ArbFile template,
   List<ArbFile> translations, {
@@ -346,6 +363,7 @@ ArbResult checkArbFiles(
       problems.add('"$key" in ${template.path} ${read.error}.');
     }
     problems.addAll(_withoutOther(key, template.path, read));
+    if (read.error == null) notes.addAll(_notUsed(template, key, read.names));
   }
   if (template.withoutMessage.isNotEmpty) notes.add(_withoutMessage(template));
 
@@ -384,6 +402,7 @@ ArbResult checkArbFiles(
         continue;
       }
       problems.addAll(_withoutOther(key, file.path, read));
+      notes.addAll(_notUsed(file, key, read.names));
       final wanted = expected[key];
       if (wanted == null) continue;
       final unknown = read.names.difference(wanted).toList()..sort();
@@ -444,6 +463,18 @@ Iterable<String> _withoutOther(
     '"$key" in $path has a $kind on {$name} without the case `other`, the '
         'text for every value that the other cases do not name.',
 ];
+
+/// The note about the placeholders that the `@key` entry of [file]
+/// describes and the message [key] with the placeholders [used] does not
+/// have. Nothing when there is none.
+Iterable<String> _notUsed(ArbFile file, String key, Set<String> used) {
+  final names = (file.described[key] ?? const <String>{}).difference(used);
+  if (names.isEmpty) return const [];
+  return [
+    '"@$key" in ${file.path} describes ${_placeholders(names.toList()..sort())}'
+        ', which the message does not use.',
+  ];
+}
 
 /// The note about the `@key` entries of [file] without a message.
 String _withoutMessage(ArbFile file) {
