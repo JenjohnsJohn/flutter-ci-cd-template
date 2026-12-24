@@ -383,14 +383,16 @@ Five things fail the check:
 - "seatsLeft" in lib/l10n/app_de.arb has a plural on {count} without the case `other`, the text for every value that the other cases do not name.
 ```
 
-Three things are listed and do not fail it:
+Four things are listed and do not fail it:
 
 - A translation that leaves out a placeholder of the template. "Hello {name}" can be "Willkommen" in another language, and it can be a mistake. The tool cannot tell which.
 - An `@key` entry whose message `key` is not in the same file, usually what is left when a message was renamed or removed and its description stayed. Nothing reads it, so it is listed and no more. Entries of the file itself, such as `@@locale`, are left alone.
 - A placeholder that the `@key` entry describes under `placeholders` and the message of the same file does not use, usually what is left when the text was changed and its description was not.
+- A placeholder that the message uses and its `@key` entry leaves out, when the entry describes others: the text got a new placeholder and the description did not. An entry that describes no placeholder at all is left alone, because it does not set out to list them.
 
 ```
 - "@greeting" in lib/l10n/app_en.arb describes {day}, which the message does not use.
+- "@seats" in lib/l10n/app_en.arb does not describe {room}, which the message uses.
 ```
 
 The directory is `lib/l10n` and the template `app_en.arb` when nothing else is said, as for `flutter gen-l10n`; `--template app_de.arb` names another file of the directory. With `--use-escaping`, text between single quotes that starts with a brace is plain text, and `''` is one quote.
