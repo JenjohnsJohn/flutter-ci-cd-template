@@ -8,8 +8,12 @@ template file, has a message the template does not have, uses a
 placeholder the template message does not have, or has a plural or a select
 without the case "other".
 
-Usage: dart run bin/check_arb.dart [--template <name>] [--allow-untranslated] [--use-escaping] [<directory>]
+Usage: dart run bin/check_arb.dart [--l10n-yaml <file>] [--template <name>] [--allow-untranslated] [--use-escaping] [<directory>]
 
+  --l10n-yaml <file>     The options file of flutter gen-l10n. Its arb-dir,
+                         template-arb-file and use-escaping are used where
+                         the command line says nothing. arb-dir is read from
+                         the directory of that file.
   --template <name>      The file the messages are written in first, by its
                          name inside the directory. Default: app_en.arb.
   --allow-untranslated   A message without a translation is listed and does
@@ -21,10 +25,11 @@ Usage: dart run bin/check_arb.dart [--template <name>] [--allow-untranslated] [-
 Exit codes: 0 the translations agree with the template, 1 they do not, 2 wrong arguments, no template file or a file that cannot be read.''';
 
 Future<void> main(List<String> arguments) async {
-  var templateName = 'app_en.arb';
+  String? templateName;
   var allowUntranslated = false;
   var useEscaping = false;
   String? directoryPath;
+  String? optionsPath;
 
   for (var i = 0; i < arguments.length; i++) {
     final argument = arguments[i];
@@ -35,6 +40,10 @@ Future<void> main(List<String> arguments) async {
     if (argument == '--template') {
       if (i + 1 >= arguments.length) _fail('$argument needs a value');
       templateName = arguments[++i];
+    } else if (argument == '--l10n-yaml') {
+      if (i + 1 >= arguments.length) _fail('$argument needs a value');
+      if (optionsPath != null) _fail('only one --l10n-yaml can be given');
+      optionsPath = arguments[++i];
     } else if (argument == '--allow-untranslated') {
       allowUntranslated = true;
     } else if (argument == '--use-escaping') {
@@ -47,8 +56,40 @@ Future<void> main(List<String> arguments) async {
       directoryPath = argument;
     }
   }
+
+  // The command line wins over l10n.yaml, and both over the defaults of
+  // flutter gen-l10n.
+  if (optionsPath != null) {
+    final L10nOptions options;
+    try {
+      options = readL10nYaml(
+        File(optionsPath).readAsStringSync(),
+        path: optionsPath,
+      );
+    } on FileSystemException catch (error) {
+      _fail('$optionsPath: ${error.message}');
+    } on FormatException catch (error) {
+      _fail(error.message);
+    }
+    final fromFile = templateName == null && options.templateArbFile != null;
+    templateName ??= options.templateArbFile;
+    if (fromFile && _isPath(templateName!)) {
+      _fail(
+        '$optionsPath: template-arb-file is the name of a file inside '
+        'arb-dir, not a path',
+      );
+    }
+    useEscaping = useEscaping || (options.useEscaping ?? false);
+    // arb-dir counts from the directory of l10n.yaml, the root of the
+    // project, and not from where the tool was started.
+    directoryPath ??= _join(
+      _directoryOf(optionsPath),
+      options.arbDir ?? 'lib/l10n',
+    );
+  }
   directoryPath ??= 'lib/l10n';
-  if (templateName.contains('/') || templateName.contains(r'\')) {
+  templateName ??= 'app_en.arb';
+  if (_isPath(templateName)) {
     _fail('--template is the name of a file inside the directory, not a path');
   }
 
@@ -96,6 +137,23 @@ Future<void> main(List<String> arguments) async {
 
   // Not exit(): the output above has to be flushed first.
   exitCode = result.passed ? 0 : 1;
+}
+
+bool _isPath(String name) => name.contains('/') || name.contains(r'\');
+
+/// The directory of the file at [path], or an empty text for a file of the
+/// current directory.
+String _directoryOf(String path) {
+  final normal = path.replaceAll(r'\', '/');
+  final slash = normal.lastIndexOf('/');
+  return slash < 0 ? '' : normal.substring(0, slash == 0 ? 1 : slash);
+}
+
+/// [path] inside [directory]. A [path] that starts at the root stays as it
+/// is.
+String _join(String directory, String path) {
+  if (directory.isEmpty || path.startsWith('/')) return path;
+  return directory.endsWith('/') ? '$directory$path' : '$directory/$path';
 }
 
 Never _fail(String message) {
