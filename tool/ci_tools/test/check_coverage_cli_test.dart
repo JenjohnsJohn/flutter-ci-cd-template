@@ -45,6 +45,69 @@ void main() {
     expect(run(['--min', '50', '--exclude', '**/*.g.dart', path]).exitCode, 0);
   });
 
+  group('--min-file', () {
+    const full =
+        'SF:lib/b.dart\nDA:1,1\nDA:2,1\nDA:3,1\nDA:4,1\nend_of_record\n';
+
+    test('exit code 1 for a file below it although the total passes', () {
+      final path = report('$half$full');
+
+      expect(run(['--min', '80', path]).exitCode, 0);
+
+      final result = run(['--min', '80', '--min-file', '60', path]);
+      expect(result.exitCode, 1);
+      expect(result.stdout, contains('Passed: 83.3 % of 6 lines'));
+      expect(result.stdout, contains('Failed: 1 file is below 60.0 %'));
+    });
+
+    test('exit code 0 when every file reaches it', () {
+      final result = run([
+        '--min',
+        '80',
+        '--min-file',
+        '50',
+        report('$half$full'),
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('Passed: no file is below 50.0 %'));
+    });
+
+    test('does not judge an excluded file', () {
+      final arguments = [
+        '--min',
+        '0',
+        '--min-file',
+        '60',
+        report('$half$full'),
+      ];
+
+      expect(run(arguments).exitCode, 1);
+      expect(run(['--exclude', 'lib/a.dart', ...arguments]).exitCode, 0);
+    });
+
+    test('exit code 2 for a value that is not a percentage', () {
+      final path = report(half);
+
+      expect(run(['--min', '1', '--min-file', 'x', path]).exitCode, 2);
+      expect(run(['--min', '1', '--min-file', '-1', path]).exitCode, 2);
+      expect(run(['--min', '1', '--min-file', '101', path]).exitCode, 2);
+      expect(run(['--min', '1', path, '--min-file']).exitCode, 2);
+      expect(run(['--min-file', '50', path]).exitCode, 2, reason: '--min');
+
+      final result = run(['--min', '1', '--min-file', 'NaN', path]);
+      expect(result.exitCode, 2);
+      expect(result.stderr, contains('--min-file must be a number'));
+    });
+  });
+
+  test('--min rejects NaN', () {
+    final result = run(['--min', 'NaN', report(half)]);
+
+    expect(result.exitCode, 2);
+    expect(result.stderr, contains('--min must be a number'));
+  });
+
   test('appends the report to the GitHub summary', () {
     final summary = File('${temp.path}/summary.md')
       ..writeAsStringSync('earlier step\n');

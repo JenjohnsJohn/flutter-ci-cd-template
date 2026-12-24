@@ -51,7 +51,8 @@ jobs:
 | `flutter-version` | the version in the file | Wins over the file. For one job that needs another version. |
 | `flutter-version-file` | `.flutter-version` | File with the version as its one line. Without the input and without the file, the latest of the channel is installed. |
 | `flutter-channel` | `stable` | |
-| `min-coverage` | `0` (off) | Lowest line coverage in percent that passes. |
+| `min-coverage` | `0` (off) | Lowest line coverage in percent of all files together that passes. |
+| `min-file-coverage` | `0` (off) | Lowest line coverage in percent a single file may have. See [The coverage gate](#the-coverage-gate). |
 | `coverage-exclude` | generated code | Globs of files that do not count, separated by spaces. |
 | `define-files` | empty (off) | The files for `--dart-define-from-file`, one per flavour, separated by spaces. JSON or `.env`. See [The define files](#the-define-files). |
 | `define-optional` | empty | Keys that may be missing from some of those files, separated by spaces. |
@@ -102,7 +103,30 @@ Passed: 97.4 % of 38 lines ran (minimum 80.0 %). 2 files counted, 0 excluded.
 | `lib/main.dart` | 96.8 % | 1 |
 ```
 
-On GitHub Actions the same report is added to the summary page of the run, so a failed gate says which files to look at without opening the log. Exit codes: `0` passed, `1` below the minimum, `2` wrong arguments or an unreadable report.
+On GitHub Actions the same report is added to the summary page of the run, so a failed gate says which files to look at without opening the log. Exit codes: `0` passed, `1` below a minimum, `2` wrong arguments or an unreadable report.
+
+A total hides things. A project at 90 % can hold a file of which hardly a line ever ran, as long as the files around it are well covered. `--min-file` sets a second minimum that every counted file has to reach by itself:
+
+```sh
+dart run tool/ci_tools/bin/check_coverage.dart --min 80 --min-file 50 coverage/lcov.info
+```
+
+```
+### Coverage
+
+Passed: 94.3 % of 422 lines ran (minimum 80.0 %). 14 files counted, 0 excluded.
+
+Failed: 1 file is below 50.0 %, the minimum for a single file: the first row.
+
+| File | Coverage | Lines that never ran |
+| --- | ---: | ---: |
+| `lib/src/retry.dart` | 31.3 % | 11 |
+| `lib/src/api.dart` | 74.5 % | 13 |
+```
+
+Each minimum gets its own verdict, and the gate fails when either does. The table is sorted least covered first, so the files below the minimum are its first rows. Files left out with `--exclude` are not judged, and a file without executable lines is never below. In the workflow the input is `min-file-coverage`; either input alone turns the gate on.
+
+Two things it cannot see. A file that no test imports is not in the report at all, so neither minimum knows about it. And a short file moves in large steps: one line of four that never ran is 75 %. Set the minimum for a single file well below the one for the total.
 
 ## The release check
 
@@ -431,6 +455,7 @@ What the tool does not check: that a plural has the cases its language needs bey
 - **The coverage gate is a Dart script, not `lcov` + `awk`.** It runs on every runner that has Flutter, needs no `apt-get`, and it has tests. The glob for excluded files and the lcov reader are about 150 lines together.
 - **Lines are counted from the `DA` records.** A source file appears in the report once per test file that loaded it, with its own `LF`/`LH` totals. Adding those up counts lines twice, so the tool merges the records per file first.
 - **No rounding in the verdict.** 79.96 % is printed as "80.0 %" and still fails a minimum of 80, because the comparison uses the line counts.
+- **Two minimums, two verdicts.** With `--min-file` the report says "Passed" or "Failed" once for the total and once for the single files. One word for both would send the reader to the wrong number.
 - **Generated code is excluded by default** (`*.g.dart`, `*.freezed.dart`, generated localisations). It is not written by hand and should not move the number in either direction.
 - **`permissions: contents: read`.** The checks only read the repository.
 - **The release check runs first and reports everything at once.** A tag that does not match the pubspec should fail in seconds, before a build that takes twenty minutes, and one run should be enough to see all that has to be fixed.

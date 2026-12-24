@@ -5,17 +5,22 @@ import 'package:ci_tools/coverage.dart';
 const _usage = '''
 Fails when the line coverage of an lcov report is below a minimum.
 
-Usage: dart run bin/check_coverage.dart --min <percent> [--exclude <glob>]... [report]
+Usage: dart run bin/check_coverage.dart --min <percent> [--min-file <percent>]
+                                        [--exclude <glob>]... [report]
 
-  --min <percent>    Lowest line coverage that passes, 0 to 100.
-  --exclude <glob>   Files that do not count, for example "**/*.g.dart".
-                     May be given several times.
-  report             Path of the report. Default: coverage/lcov.info
+  --min <percent>       Lowest line coverage of all files together that
+                        passes, 0 to 100.
+  --min-file <percent>  Lowest line coverage a single file may have, 0 to
+                        100. Without it, files are not judged one by one.
+  --exclude <glob>      Files that do not count, for example "**/*.g.dart".
+                        May be given several times.
+  report                Path of the report. Default: coverage/lcov.info
 
 Exit codes: 0 passed, 1 below the minimum, 2 wrong arguments or unreadable report.''';
 
 Future<void> main(List<String> arguments) async {
   double? minimum;
+  double? fileMinimum;
   final exclude = <Glob>[];
   String? reportPath;
 
@@ -25,15 +30,22 @@ Future<void> main(List<String> arguments) async {
       stdout.writeln(_usage);
       return;
     }
-    if (argument == '--min' || argument == '--exclude') {
+    if (argument == '--min' ||
+        argument == '--min-file' ||
+        argument == '--exclude') {
       if (i + 1 >= arguments.length) _fail('$argument needs a value');
       final value = arguments[++i];
       if (argument == '--exclude') {
         exclude.add(Glob(value));
       } else {
-        minimum = double.tryParse(value);
-        if (minimum == null || minimum < 0 || minimum > 100) {
-          _fail('--min must be a number between 0 and 100, got "$value"');
+        final percent = double.tryParse(value);
+        if (percent == null || !(percent >= 0 && percent <= 100)) {
+          _fail('$argument must be a number between 0 and 100, got "$value"');
+        }
+        if (argument == '--min') {
+          minimum = percent;
+        } else {
+          fileMinimum = percent;
         }
       }
     } else if (argument.startsWith('-')) {
@@ -56,6 +68,7 @@ Future<void> main(List<String> arguments) async {
     result = checkCoverage(
       parseLcov(report.readAsStringSync()),
       minimum: minimum,
+      fileMinimum: fileMinimum,
       exclude: exclude,
     );
   } on FormatException catch (error) {
