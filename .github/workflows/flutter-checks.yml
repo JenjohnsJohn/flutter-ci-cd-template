@@ -33,7 +33,11 @@ on:
         type: string
         default: stable
       min-coverage:
-        description: Lowest line coverage in percent that passes. 0 turns the gate off.
+        description: Lowest line coverage in percent of all files together that passes. 0 means the total is not judged.
+        type: number
+        default: 0
+      min-file-coverage:
+        description: Lowest line coverage in percent a single file may have. 0 means files are not judged one by one. With both at 0 the gate is off.
         type: number
         default: 0
       coverage-exclude:
@@ -217,15 +221,20 @@ jobs:
         run: flutter test --coverage
 
       - name: Check coverage
-        if: inputs.min-coverage > 0
+        if: inputs.min-coverage > 0 || inputs.min-file-coverage > 0
         env:
           MIN_COVERAGE: ${{ inputs.min-coverage }}
+          # Empty when files are not judged one by one.
+          MIN_FILE_COVERAGE: ${{ inputs.min-file-coverage > 0 && inputs.min-file-coverage || '' }}
           COVERAGE_EXCLUDE: ${{ inputs.coverage-exclude }}
           CI_TOOLS: ${{ inputs.ci-tools-directory }}
           REPORT: ${{ inputs.working-directory }}/coverage/lcov.info
         run: |
           dart pub get --directory "$CI_TOOLS"
           args=(--min "$MIN_COVERAGE")
+          if [ -n "$MIN_FILE_COVERAGE" ]; then
+            args+=(--min-file "$MIN_FILE_COVERAGE")
+          fi
           # The globs must reach the tool unexpanded.
           set -f
           for glob in $COVERAGE_EXCLUDE; do
