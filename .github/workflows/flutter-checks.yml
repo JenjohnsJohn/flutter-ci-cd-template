@@ -53,19 +53,23 @@ on:
         type: string
         default: ''
       arb-directory:
-        description: Directory of the .arb files of the translations, usually lib/l10n, relative to the working directory. The translations are compared with the template file. Empty turns the check off.
+        description: Directory of the .arb files of the translations, usually lib/l10n, relative to the working directory. The translations are compared with the template file. Empty turns the check off, unless arb-l10n-yaml is set.
+        type: string
+        default: ''
+      arb-l10n-yaml:
+        description: The options file of flutter gen-l10n, usually l10n.yaml, relative to the working directory. Its arb-dir, template-arb-file and use-escaping are used where the other arb inputs say nothing. Turns the check on as well. Empty means the file is not read.
         type: string
         default: ''
       arb-template:
-        description: Name of the .arb file the messages are written in first, inside arb-directory.
+        description: Name of the .arb file the messages are written in first, inside arb-directory. Empty means the one l10n.yaml names, and app_en.arb without that.
         type: string
-        default: app_en.arb
+        default: ''
       arb-allow-untranslated:
         description: A message without a translation is listed and does not fail the check.
         type: boolean
         default: false
       arb-use-escaping:
-        description: Set it when l10n.yaml has use-escaping, so quoted braces are read as text.
+        description: Set it when l10n.yaml has use-escaping, so quoted braces are read as text. Not needed with arb-l10n-yaml.
         type: boolean
         default: false
       ci-tools-directory:
@@ -160,11 +164,13 @@ jobs:
 
       # A message that is missing from a translation does not fail the build:
       # the app shows the text of the template file in that language. The
-      # check reads the .arb files only, so it runs before the install.
+      # check reads the .arb files and l10n.yaml only, so it runs before the
+      # install. What the inputs say wins over l10n.yaml.
       - name: Check translations
-        if: inputs.arb-directory != ''
+        if: inputs.arb-directory != '' || inputs.arb-l10n-yaml != ''
         env:
           ARB_DIRECTORY: ${{ inputs.arb-directory }}
+          ARB_L10N_YAML: ${{ inputs.arb-l10n-yaml }}
           ARB_TEMPLATE: ${{ inputs.arb-template }}
           ARB_ALLOW_UNTRANSLATED: ${{ inputs.arb-allow-untranslated }}
           ARB_USE_ESCAPING: ${{ inputs.arb-use-escaping }}
@@ -173,15 +179,24 @@ jobs:
         run: |
           dart pub get --directory "$CI_TOOLS"
           tools=$(cd "$CI_TOOLS" && pwd)
-          args=(--template "$ARB_TEMPLATE")
+          args=()
+          if [ -n "$ARB_L10N_YAML" ]; then
+            args+=(--l10n-yaml "$ARB_L10N_YAML")
+          fi
+          if [ -n "$ARB_TEMPLATE" ]; then
+            args+=(--template "$ARB_TEMPLATE")
+          fi
           if [ "$ARB_ALLOW_UNTRANSLATED" = true ]; then
             args+=(--allow-untranslated)
           fi
           if [ "$ARB_USE_ESCAPING" = true ]; then
             args+=(--use-escaping)
           fi
+          if [ -n "$ARB_DIRECTORY" ]; then
+            args+=("$ARB_DIRECTORY")
+          fi
           cd "$WORKING_DIRECTORY"
-          dart run "$tools/bin/check_arb.dart" "${args[@]}" "$ARB_DIRECTORY"
+          dart run "$tools/bin/check_arb.dart" "${args[@]}"
 
       # A lockfile that does not match pubspec.yaml fails here instead of
       # being resolved again with whatever is newest today.
