@@ -238,6 +238,25 @@ void main() {
     );
   });
 
+  test('a placeholder that is used and not described is listed', () {
+    write(
+      'app_en.arb',
+      '{"seats": "{count} seats in {room}", '
+          '"@seats": {"placeholders": {"count": {"type": "int"}}}}',
+    );
+
+    final result = run([temp.path]);
+
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(
+      result.stdout,
+      contains(
+        '- "@seats" in ${temp.path}/app_en.arb does not describe {room}, '
+        'which the message uses.',
+      ),
+    );
+  });
+
   group('--l10n-yaml', () {
     test('directory and template come from the file', () {
       write('app/l10n.yaml', 'arb-dir: res/texts\ntemplate-arb-file: de.arb\n');

@@ -760,4 +760,126 @@ Listed, and not counted as problems:
       );
     });
   });
+
+  group('placeholders an @ entry leaves out', () {
+    const entry = '"@seats": {"placeholders": {"count": {"type": "int"}}}';
+
+    test('one the message uses and the entry does not describe is a note', () {
+      final result = checkArbFiles(
+        file('l10n/app_en.arb', '{"seats": "{count} seats in {room}", $entry}'),
+        [],
+      );
+
+      expect(result.passed, isTrue);
+      expect(result.notes, [
+        '"@seats" in l10n/app_en.arb does not describe {room}, which the '
+            'message uses.',
+      ]);
+    });
+
+    test('several are named in the order of the alphabet', () {
+      final result = checkArbFiles(
+        file('app_en.arb', '{"seats": "{room}: {count} of {all}", $entry}'),
+        [],
+      );
+
+      expect(
+        result.notes.single,
+        contains('not describe {all}, {room}, which'),
+      );
+    });
+
+    test('one inside the case of a plural counts as used', () {
+      final result = checkArbFiles(
+        file(
+          'app_en.arb',
+          '{"seats": "{count, plural, one{One seat in {room}} '
+              'other{{count} seats}}", $entry}',
+        ),
+        [],
+      );
+
+      expect(result.notes.single, contains('does not describe {room}'));
+    });
+
+    test('an entry that describes no placeholder is left alone', () {
+      final result = checkArbFiles(
+        file(
+          'app_en.arb',
+          '{"a": "{x}", "@a": {"description": "A"}, '
+              '"b": "{x}", "@b": {"placeholders": {}}, "c": "{x}"}',
+        ),
+        [],
+      );
+
+      expect(result.notes, isEmpty);
+    });
+
+    test('an entry can do both: the unused one is named first', () {
+      final result = checkArbFiles(
+        file('app_en.arb', '{"seats": "Seats in {room}", $entry}'),
+        [],
+      );
+
+      expect(result.notes, [
+        '"@seats" in app_en.arb describes {count}, which the message does '
+            'not use.',
+        '"@seats" in app_en.arb does not describe {room}, which the message '
+            'uses.',
+      ]);
+    });
+
+    test('a translation is judged by its own entry', () {
+      final result = checkArbFiles(
+        file(
+          'app_en.arb',
+          '{"seats": "{count} seats in {room}", "@seats": {"placeholders": '
+              '{"count": {}, "room": {}}}}',
+        ),
+        [
+          file('app_de.arb', '{"seats": "{count} Plätze in {room}", $entry}'),
+          file('app_fr.arb', '{"seats": "{count} places, {room}"}'),
+        ],
+      );
+
+      expect(result.passed, isTrue);
+      expect(result.notes, [
+        '"@seats" in app_de.arb does not describe {room}, which the message '
+            'uses.',
+      ]);
+    });
+
+    test('it does not fail the check and stands in the report', () {
+      final result = checkArbFiles(
+        file('app_en.arb', '{"seats": "{count} seats in {room}", $entry}'),
+        [file('app_de.arb', '{"seats": "{count} Plätze in {room}"}')],
+      );
+
+      expect(result.passed, isTrue);
+      expect(
+        result.toMarkdown(),
+        contains('- "@seats" in app_en.arb does not describe {room}, which'),
+      );
+    });
+
+    test('a message that cannot be read reports its braces only', () {
+      final result = checkArbFiles(
+        file('app_en.arb', '{"seats": "{count} seats in {room", $entry}'),
+        [],
+      );
+
+      expect(result.problems, hasLength(1));
+      expect(result.notes, isEmpty);
+    });
+
+    test('with escaping, a quoted placeholder is not one the message uses', () {
+      const files = '{"seats": "{count} seats in \'{room}\'", $entry}';
+
+      expect(checkArbFiles(file('app_en.arb', files), []).notes, hasLength(1));
+      expect(
+        checkArbFiles(file('app_en.arb', files), [], useEscaping: true).notes,
+        isEmpty,
+      );
+    });
+  });
 }

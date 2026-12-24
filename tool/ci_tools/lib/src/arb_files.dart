@@ -340,8 +340,9 @@ class ArbResult {
 ///
 /// Notes: a translation that leaves out a placeholder of the template, which
 /// can be what the translator meant, an `@key` entry whose message is not
-/// in its file, and an `@key` entry that describes a placeholder its
-/// message does not use.
+/// in its file, an `@key` entry that describes a placeholder its message
+/// does not use, and one that describes some placeholders of its message
+/// and not all of them.
 ArbResult checkArbFiles(
   ArbFile template,
   List<ArbFile> translations, {
@@ -464,15 +465,23 @@ Iterable<String> _withoutOther(
         'text for every value that the other cases do not name.',
 ];
 
-/// The note about the placeholders that the `@key` entry of [file]
-/// describes and the message [key] with the placeholders [used] does not
-/// have. Nothing when there is none.
+/// The notes about the `@key` entry of the message [key] in [file], whose
+/// text has the placeholders [used]: the placeholders the entry describes
+/// and the message does not have, then the ones the message has and the
+/// entry does not describe. Nothing for a message whose entry describes no
+/// placeholder at all: such an entry does not set out to list them.
 Iterable<String> _notUsed(ArbFile file, String key, Set<String> used) {
-  final names = (file.described[key] ?? const <String>{}).difference(used);
-  if (names.isEmpty) return const [];
+  final described = file.described[key];
+  if (described == null) return const [];
+  final notUsed = described.difference(used).toList()..sort();
+  final notDescribed = used.difference(described).toList()..sort();
   return [
-    '"@$key" in ${file.path} describes ${_placeholders(names.toList()..sort())}'
-        ', which the message does not use.',
+    if (notUsed.isNotEmpty)
+      '"@$key" in ${file.path} describes ${_placeholders(notUsed)}, which '
+          'the message does not use.',
+    if (notDescribed.isNotEmpty)
+      '"@$key" in ${file.path} does not describe '
+          '${_placeholders(notDescribed)}, which the message uses.',
   ];
 }
 
