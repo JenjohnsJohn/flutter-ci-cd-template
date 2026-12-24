@@ -219,4 +219,132 @@ void main() {
     expect(result.exitCode, 0);
     expect(result.stdout, contains('without the case "other"'));
   });
+
+  test('a placeholder that is described and not used is listed', () {
+    write(
+      'app_en.arb',
+      '{"greeting": "Hello", "@greeting": {"placeholders": {"name": {}}}}',
+    );
+
+    final result = run([temp.path]);
+
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(
+      result.stdout,
+      contains(
+        '- "@greeting" in ${temp.path}/app_en.arb describes {name}, which '
+        'the message does not use.',
+      ),
+    );
+  });
+
+  group('--l10n-yaml', () {
+    test('directory and template come from the file', () {
+      write('app/l10n.yaml', 'arb-dir: res/texts\ntemplate-arb-file: de.arb\n');
+      write('app/res/texts/de.arb', '{"title": "Buchungen"}');
+      write('app/res/texts/en.arb', '{"title": "Bookings"}');
+
+      final result = run(['--l10n-yaml', '${temp.path}/app/l10n.yaml']);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+        result.stdout,
+        contains('| `${temp.path}/app/res/texts/de.arb` (template) | 1 | | |'),
+      );
+      expect(
+        result.stdout,
+        contains('| `${temp.path}/app/res/texts/en.arb` |'),
+      );
+    });
+
+    test('arb-dir counts from the file, not from where the tool runs', () {
+      write('app/l10n.yaml', '# the defaults\n');
+      write('app/lib/l10n/app_en.arb', '{"title": "Bookings"}');
+      write('lib/l10n/app_en.arb', '{"title": 3}');
+
+      final result = run([
+        '--l10n-yaml',
+        '${temp.path}/app/l10n.yaml',
+      ], workingDirectory: temp.path);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('Passed: 1 message in 1 file.'));
+    });
+
+    test('a file of the current directory', () {
+      write('l10n.yaml', 'arb-dir: texts\n');
+      write('texts/app_en.arb', '{"title": "Bookings"}');
+
+      final result = run([
+        '--l10n-yaml',
+        'l10n.yaml',
+      ], workingDirectory: temp.path);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('| `texts/app_en.arb` (template) |'));
+    });
+
+    test('use-escaping comes from the file', () {
+      write('l10n.yaml', 'use-escaping: true\n');
+      write('lib/l10n/app_en.arb', '{"hint": "Write \'{\' first"}');
+      final file = '${temp.path}/l10n.yaml';
+
+      expect(run(['--l10n-yaml', file]).exitCode, 0);
+
+      write('l10n.yaml', 'use-escaping: false\n');
+      expect(run(['--l10n-yaml', file]).exitCode, 1);
+      expect(run(['--l10n-yaml', file, '--use-escaping']).exitCode, 0);
+    });
+
+    test('the command line wins over the file', () {
+      write('l10n.yaml', 'arb-dir: nowhere\ntemplate-arb-file: no.arb\n');
+      write('texts/de.arb', '{"title": "Buchungen"}');
+
+      final result = run([
+        '--l10n-yaml',
+        '${temp.path}/l10n.yaml',
+        '--template',
+        'de.arb',
+        '${temp.path}/texts',
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('texts/de.arb` (template)'));
+    });
+
+    test('exit code 2 when the file is not there', () {
+      final result = run(['--l10n-yaml', '${temp.path}/l10n.yaml']);
+
+      expect(result.exitCode, 2);
+      expect(result.stderr, contains('check_arb: ${temp.path}/l10n.yaml: '));
+    });
+
+    test('exit code 2 when the file cannot be used', () {
+      write('l10n.yaml', 'use-escaping: yes\n');
+
+      final result = run(['--l10n-yaml', '${temp.path}/l10n.yaml']);
+
+      expect(result.exitCode, 2);
+      expect(result.stderr, contains('use-escaping must be true or false'));
+    });
+
+    test('exit code 2 when the template of the file is a path', () {
+      write('l10n.yaml', 'template-arb-file: lib/l10n/app_en.arb\n');
+
+      final result = run(['--l10n-yaml', '${temp.path}/l10n.yaml']);
+
+      expect(result.exitCode, 2);
+      expect(
+        result.stderr,
+        contains('l10n.yaml: template-arb-file is the name of a file'),
+      );
+    });
+
+    test('exit code 2 without a value, and when given twice', () {
+      expect(run(['--l10n-yaml']).exitCode, 2);
+      final twice = run(['--l10n-yaml', 'a.yaml', '--l10n-yaml', 'b.yaml']);
+      expect(twice.exitCode, 2);
+      expect(twice.stderr, contains('only one --l10n-yaml can be given'));
+    });
+  });
 }

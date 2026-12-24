@@ -1,0 +1,4 @@
+# Options of flutter gen-l10n. The checks read arb-dir, template-arb-file
+# and use-escaping from here (input arb-l10n-yaml of flutter-checks.yml).
+arb-dir: lib/l10n
+template-arb-file: app_en.arb

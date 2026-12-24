@@ -51,8 +51,9 @@ jobs:
       # readers of check_defines run on real files in every pull request.
       define-files: config/dev.json config/prod.json config/dev.env config/prod.env
       define-source: lib
-      # The two .arb files of the example, compared with check_arb.
-      arb-directory: lib/l10n
+      # The two .arb files of the example, compared with check_arb. Where
+      # they are and which one is the template is read from example/l10n.yaml.
+      arb-l10n-yaml: l10n.yaml
 
   # Every pull request answers the question "could this commit be released?":
   # the pubspec version of the example needs its section in the changelog.

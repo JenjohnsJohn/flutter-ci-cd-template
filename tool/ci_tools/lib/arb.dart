@@ -3,3 +3,4 @@
 library;
 
 export 'src/arb_files.dart';
+export 'src/l10n_yaml.dart';
