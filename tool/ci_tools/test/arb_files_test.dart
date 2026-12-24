@@ -649,4 +649,115 @@ Listed, and not counted as problems:
       expect(result.problems.single, contains('does not have: `old`'));
     });
   });
+
+  group('placeholders an @ entry describes', () {
+    const entry =
+        '"@greeting": {"placeholders": {"name": {"type": "String"}, '
+        '"day": {}}}';
+
+    test('they are read by the key of the message', () {
+      final parsed = file(
+        'app_en.arb',
+        '{"greeting": "Hello {name}", $entry, "title": "Bookings", '
+            '"@title": {"description": "Above the list"}}',
+      );
+
+      expect(parsed.described, {
+        'greeting': {'name', 'day'},
+      });
+    });
+
+    test('an entry without placeholders, or with none, is not in the map', () {
+      final parsed = file(
+        'app_en.arb',
+        '{"a": "A", "@a": {"placeholders": {}}, "b": "B", "@b": {}, '
+            '"c": "C", "@c": "text", "d": "D", "@d": {"placeholders": 3}}',
+      );
+
+      expect(parsed.described, isEmpty);
+      expect(parsed.problems, isEmpty);
+    });
+
+    test('an entry without its message describes nothing', () {
+      final parsed = file('app_en.arb', '{$entry}');
+
+      expect(parsed.described, isEmpty);
+      expect(parsed.withoutMessage, ['@greeting']);
+    });
+
+    test('one the message does not use is a note, in the template', () {
+      final result = checkArbFiles(
+        file('l10n/app_en.arb', '{"greeting": "Hello {name}", $entry}'),
+        [file('l10n/app_de.arb', '{"greeting": "Hallo {name}"}')],
+      );
+
+      expect(result.passed, isTrue);
+      expect(result.notes, [
+        '"@greeting" in l10n/app_en.arb describes {day}, which the message '
+            'does not use.',
+      ]);
+    });
+
+    test('several are named in the order of the alphabet', () {
+      final result = checkArbFiles(
+        file(
+          'app_en.arb',
+          '{"hi": "Hello", "@hi": {"placeholders": {"b": {}, "a": {}}}}',
+        ),
+        [],
+      );
+
+      expect(result.notes.single, contains('describes {a}, {b}, which'));
+    });
+
+    test('all of them used: nothing to say', () {
+      final result = checkArbFiles(
+        file(
+          'app_en.arb',
+          '{"greeting": "{day, select, mon{Hi {name}} other{Hello}}", $entry}',
+        ),
+        [],
+      );
+
+      expect(result.notes, isEmpty);
+    });
+
+    test('a translation is judged by its own entry and its own text', () {
+      final result = checkArbFiles(
+        file('app_en.arb', '{"greeting": "Hello {name} on {day}", $entry}'),
+        [
+          file('app_de.arb', '{"greeting": "Hallo {name}", $entry}'),
+          file('app_fr.arb', '{"greeting": "Bonjour {name}"}'),
+        ],
+      );
+
+      expect(result.passed, isTrue);
+      expect(result.notes, [
+        '"@greeting" in app_de.arb describes {day}, which the message does '
+            'not use.',
+        '"greeting" in app_de.arb does not use {day}.',
+        '"greeting" in app_fr.arb does not use {day}.',
+      ]);
+    });
+
+    test('a message that cannot be read reports its braces only', () {
+      final result = checkArbFiles(
+        file('app_en.arb', '{"greeting": "Hello {name", $entry}'),
+        [],
+      );
+
+      expect(result.problems, hasLength(1));
+      expect(result.notes, isEmpty);
+    });
+
+    test('with escaping, a quoted placeholder is not used', () {
+      const files = '{"greeting": "Hello \'{day}\' {name}", $entry}';
+
+      expect(checkArbFiles(file('app_en.arb', files), []).notes, isEmpty);
+      expect(
+        checkArbFiles(file('app_en.arb', files), [], useEscaping: true).notes,
+        hasLength(1),
+      );
+    });
+  });
 }
