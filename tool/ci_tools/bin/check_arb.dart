@@ -5,8 +5,9 @@ import 'package:ci_tools/arb.dart';
 const _usage = '''
 Fails when a translation (.arb file) does not have every message of the
 template file, has a message the template does not have, uses a
-placeholder the template message does not have, or has a plural or a select
-without the case "other".
+placeholder the template message does not have, has a plural or a select
+without the case "other", or says another locale in "@@locale" than its
+name does.
 
 Usage: dart run bin/check_arb.dart [--l10n-yaml <file>] [--template <name>] [--allow-untranslated] [--use-escaping] [<directory>]
 
