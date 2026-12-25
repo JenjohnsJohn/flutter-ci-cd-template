@@ -8,6 +8,7 @@ class ArbFile {
     List<String> problems = const [],
     List<String> withoutMessage = const [],
     Map<String, Set<String>> described = const {},
+    this.locale,
   }) : messages = Map.unmodifiable(messages),
        problems = List.unmodifiable(problems),
        withoutMessage = List.unmodifiable(withoutMessage),
@@ -32,12 +33,17 @@ class ArbFile {
   /// without such an entry, or with one that describes no placeholder, is
   /// not in the map.
   final Map<String, Set<String>> described;
+
+  /// The text of the `@@locale` entry, or null when the file has none or
+  /// has one that is not a text with something in it.
+  final String? locale;
 }
 
 /// Reads [contents], the text of an `.arb` file.
 ///
 /// A message that is not text is a problem of the file ([ArbFile.problems])
-/// and is left out of [ArbFile.messages].
+/// and is left out of [ArbFile.messages]. An `@@locale` that is not a text
+/// with something in it is a problem as well.
 ///
 /// Throws a [FormatException] when the text is not JSON or not one object.
 ArbFile parseArbFile(String contents, {required String path}) {
@@ -58,8 +64,19 @@ ArbFile parseArbFile(String contents, {required String path}) {
   final problems = <String>[];
   final withoutMessage = <String>[];
   final described = <String, Set<String>>{};
+  String? locale;
   for (final MapEntry(:key, :value) in json.entries) {
     if (key.startsWith('@')) {
+      if (key == '@@locale') {
+        if (value is String && value.trim().isNotEmpty) {
+          locale = value;
+        } else {
+          problems.add(
+            '"@@locale" in $path must be the locale of the file as a text, '
+            'for example "de".',
+          );
+        }
+      }
       if (key.startsWith('@@')) continue;
       if (!json.containsKey(key.substring(1))) {
         withoutMessage.add(key);
@@ -83,6 +100,7 @@ ArbFile parseArbFile(String contents, {required String path}) {
     problems: problems,
     withoutMessage: withoutMessage,
     described: described,
+    locale: locale,
   );
 }
 
@@ -337,6 +355,8 @@ class ArbResult {
 /// - a translation with a placeholder the template message does not have.
 /// - a message whose braces cannot be read.
 /// - a plural or a select without the case `other`, in any file.
+/// - an `@@locale` that the name of its file does not end with, and two
+///   files of the same locale. `flutter gen-l10n` stops for both.
 ///
 /// Notes: a translation that leaves out a placeholder of the template, which
 /// can be what the translator meant, an `@key` entry whose message is not
@@ -353,6 +373,7 @@ ArbResult checkArbFiles(
     ...template.problems,
     for (final file in translations) ...file.problems,
   ];
+  problems.addAll(_locales([template, ...translations]));
   final notes = <String>[];
 
   // The placeholders of the template, read once. Null: not readable.
@@ -453,6 +474,52 @@ ArbResult checkArbFiles(
 /// Whether [key] of [file] was already reported as not being text.
 bool _broken(ArbFile file, String key) =>
     file.problems.any((problem) => problem.startsWith('"$key" in '));
+
+/// The problems with the locales of [files]: an `@@locale` that disagrees
+/// with the name of its file, then the locales that more than one file has.
+List<String> _locales(List<ArbFile> files) {
+  final problems = <String>[];
+  final byLocale = <String, List<String>>{};
+  for (final file in files) {
+    final inName = _localesInName(file.path);
+    final locale = file.locale;
+    if (locale != null &&
+        inName.isNotEmpty &&
+        !inName.contains(locale.toLowerCase())) {
+      problems.add(
+        '"@@locale" in ${file.path} is `$locale`, and the name of the file '
+        'does not end with `_$locale`. flutter gen-l10n stops when the two '
+        'disagree; a copied file often keeps the line of the file it was '
+        'copied from.',
+      );
+    }
+    // What gen-l10n takes: the entry, and without it the name.
+    final key = locale?.toLowerCase() ?? (inName.isEmpty ? null : inName.first);
+    if (key != null) byLocale.putIfAbsent(key, () => []).add(file.path);
+  }
+  for (final MapEntry(key: locale, value: paths) in byLocale.entries) {
+    if (paths.length < 2) continue;
+    problems.add(
+      'The locale `$locale` has ${paths.length} files: ${paths.join(', ')}. '
+      'flutter gen-l10n takes one file for a locale.',
+    );
+  }
+  return problems;
+}
+
+/// What the name of the file at [path] can say about its locale, in lower
+/// case: everything after each underscore of the name, the longest first.
+/// `my_app_pt_BR.arb` gives `app_pt_br`, `pt_br` and `br`. Empty for a name
+/// without an underscore.
+List<String> _localesInName(String path) {
+  var name = path.replaceAll(r'\', '/').split('/').last.toLowerCase();
+  if (name.endsWith('.arb')) name = name.substring(0, name.length - 4);
+  final found = <String>[];
+  for (var at = name.indexOf('_'); at >= 0; at = name.indexOf('_', at + 1)) {
+    if (at + 1 < name.length) found.add(name.substring(at + 1));
+  }
+  return found;
+}
 
 /// One problem for every plural or select of the message without `other`.
 Iterable<String> _withoutOther(

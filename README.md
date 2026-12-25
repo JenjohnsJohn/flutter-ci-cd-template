@@ -436,13 +436,14 @@ Listed, and not counted as problems:
 - "welcome" in lib/l10n/app_fr.arb does not use {name}.
 ```
 
-Five things fail the check:
+Six things fail the check:
 
 - A message of the template that a translation does not have. An empty text counts as not there. With `--allow-untranslated` it is listed and does not fail, for a team that merges the English text first and gets the translations later.
 - A message in a translation that the template does not have, usually what is left of a key that was renamed.
 - A placeholder in a translation that the template message does not have. `{count}` inside the cases of a plural or a select is read as well as a plain `{name}`.
 - A message whose braces do not add up, such as `Hello {name`.
 - A plural or a select without the case `other`, in the template or in a translation: `{count, plural, one{One seat}}` has no text for 2. The message syntax asks for `other` in every plural, select and selectordinal, also in a select that names every value in use today.
+- An `@@locale` that the name of its file does not end with, and two files of one locale. `app_fr.arb` that starts as a copy of `app_de.arb` often keeps `"@@locale": "de"`. `flutter gen-l10n` stops for both as well; this check says it before the dependencies are installed and names the file in the summary. Letters are compared without their case, `pt-BR` is not `pt_BR`, and a name without an underscore (`german.arb`) says nothing about a locale, so its entry is taken as it is. A file without the entry is not judged.
 
 ```
 - "seatsLeft" in lib/l10n/app_de.arb has a plural on {count} without the case `other`, the text for every value that the other cases do not name.
@@ -517,6 +518,7 @@ What the tool does not check: that a plural has the cases its language needs bey
 - **A `.env` file is read by Flutter's rules, not by those of a shell or of a dotenv library.** The three do not agree: no `export`, no `$VAR` that is filled in, no `\n` that becomes a line end, and a value with a space needs no quotes. The check is only worth something when it reads what the build reads, so the reader follows the code of the Flutter tool.
 - **The report of the define files never shows a value.** The summary page of a run is read by more people than the file, and the table is useful without the values.
 - **The translations are compared with the template, not with each other.** The generated code is made from the template file, so that file says which messages exist. A key that only a translation has is a leftover, and it is reported as one.
+- **`@@locale` is compared with the name of the file by its letters, without a list of languages.** `flutter gen-l10n` looks for the first part of the name that is a known language; the tool has no such list and asks only whether the name ends with the entry. That passes a few files the build would stop for (`"@@locale": "BR"` in `app_pt_BR.arb`) and is meant to fail none the build accepts.
 - **A missing translation fails the check unless the caller says otherwise.** The build does not fail for it, so without the check the first person to see the English sentence in the German app is a user. A team that translates after merging turns that one part off and still gets the list.
 - **A placeholder that is left out is listed, not failed.** Some sentences do not need the name in every language. A placeholder the template does not have is always wrong, and that one fails.
 - **A plural without `other` fails, and the other cases are not judged.** `other` is the one case every language has, so its absence is a mistake in any file. Which of `one`, `few` and `many` a language needs is a table per language, and this tool does not carry one.
