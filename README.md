@@ -165,7 +165,9 @@ By itself the list does not fail the gate. Once it is empty, `--fail-unreported`
 dart run tool/ci_tools/bin/check_coverage.dart --min 80 --source lib --fail-unreported coverage/lcov.info
 ```
 
-Paths are compared from their end, so `--source example/lib` finds `lib/main.dart` of a report that was written inside `example`. In the workflow the inputs are `coverage-source`, relative to the working directory, which turns the step on without a minimum as well, and `coverage-fail-unreported`.
+Paths are compared from their end, so `--source example/lib` finds `lib/main.dart` of a report that was written inside `example`. A pattern of `--exclude` is tried on a missing file twice, on the path below `--source` and on the path the report would have for it, so `--exclude 'lib/gen/**'` leaves out `example/lib/gen/api.dart` as well. How the report names a file is learnt from the files both sides have; a report with none of them teaches nothing, and only the path below `--source` is tried.
+
+In the workflow the inputs are `coverage-source`, relative to the working directory, which turns the step on without a minimum as well, and `coverage-fail-unreported`.
 
 ## The release check
 
