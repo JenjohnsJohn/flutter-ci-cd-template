@@ -44,6 +44,22 @@ void main() {
     );
   });
 
+  test('exit code 1 for a copied file that kept its @@locale', () {
+    write('app_en.arb', '{"@@locale": "en", "greeting": "Hello"}');
+    write('app_de.arb', '{"@@locale": "de", "greeting": "Hallo"}');
+    write('app_fr.arb', '{"@@locale": "de", "greeting": "Bonjour"}');
+
+    final result = run([temp.path]);
+
+    expect(result.exitCode, 1);
+    expect(result.stdout, contains('Failed: 2 problems.'));
+    expect(
+      result.stdout,
+      contains('"@@locale" in ${temp.path}/app_fr.arb is `de`'),
+    );
+    expect(result.stdout, contains('The locale `de` has 2 files: '));
+  });
+
   test('exit code 1 when a message has no translation', () {
     write('app_en.arb', '{"greeting": "Hello {name}", "title": "Bookings"}');
     write('app_de.arb', '{"greeting": "Hallo {name}"}');
