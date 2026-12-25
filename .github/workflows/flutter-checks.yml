@@ -44,6 +44,10 @@ on:
         description: Globs of files that do not count for coverage, separated by spaces.
         type: string
         default: '**/*.g.dart **/*.freezed.dart **/l10n/generated/**'
+      coverage-source:
+        description: Directories with the code that should be tested, for example lib, separated by spaces and relative to the working directory. Their Dart files that are not in the coverage report are listed in the summary; they do not fail the check. Works without a minimum as well. Empty lists nothing.
+        type: string
+        default: ''
       define-files:
         description: The files for --dart-define-from-file, one per flavour, JSON or .env, separated by spaces and relative to the working directory. They are compared with each other. Empty turns the check off.
         type: string
@@ -221,12 +225,14 @@ jobs:
         run: flutter test --coverage
 
       - name: Check coverage
-        if: inputs.min-coverage > 0 || inputs.min-file-coverage > 0
+        if: inputs.min-coverage > 0 || inputs.min-file-coverage > 0 || inputs.coverage-source != ''
         env:
           MIN_COVERAGE: ${{ inputs.min-coverage }}
           # Empty when files are not judged one by one.
           MIN_FILE_COVERAGE: ${{ inputs.min-file-coverage > 0 && inputs.min-file-coverage || '' }}
           COVERAGE_EXCLUDE: ${{ inputs.coverage-exclude }}
+          COVERAGE_SOURCE: ${{ inputs.coverage-source }}
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
           CI_TOOLS: ${{ inputs.ci-tools-directory }}
           REPORT: ${{ inputs.working-directory }}/coverage/lcov.info
         run: |
@@ -239,5 +245,8 @@ jobs:
           set -f
           for glob in $COVERAGE_EXCLUDE; do
             args+=(--exclude "$glob")
+          done
+          for directory in $COVERAGE_SOURCE; do
+            args+=(--source "$WORKING_DIRECTORY/$directory")
           done
           dart run "$CI_TOOLS/bin/check_coverage.dart" "${args[@]}" "$REPORT"
