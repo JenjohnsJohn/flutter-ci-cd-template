@@ -7,7 +7,7 @@ Fails when the line coverage of an lcov report is below a minimum.
 
 Usage: dart run bin/check_coverage.dart --min <percent> [--min-file <percent>]
                                         [--exclude <glob>]... [--source <dir>]...
-                                        [report]
+                                        [--fail-unreported] [report]
 
   --min <percent>       Lowest line coverage of all files together that
                         passes, 0 to 100.
@@ -18,16 +18,20 @@ Usage: dart run bin/check_coverage.dart --min <percent> [--min-file <percent>]
   --source <dir>        A directory with the code that should be tested, for
                         example "lib". Its Dart files that are not in the
                         report are listed; they do not fail the check.
-                        May be given several times.
+                        A file of only imports, exports and parts is not
+                        listed. May be given several times.
+  --fail-unreported     A listed file fails the check. Needs --source.
   report                Path of the report. Default: coverage/lcov.info
 
-Exit codes: 0 passed, 1 below the minimum, 2 wrong arguments or unreadable report.''';
+Exit codes: 0 passed, 1 below the minimum or a file not in the report with
+--fail-unreported, 2 wrong arguments or unreadable report.''';
 
 Future<void> main(List<String> arguments) async {
   double? minimum;
   double? fileMinimum;
   final exclude = <Glob>[];
   final sources = <String>[];
+  var failUnreported = false;
   String? reportPath;
 
   for (var i = 0; i < arguments.length; i++) {
@@ -35,6 +39,10 @@ Future<void> main(List<String> arguments) async {
     if (argument == '--help' || argument == '-h') {
       stdout.writeln(_usage);
       return;
+    }
+    if (argument == '--fail-unreported') {
+      failUnreported = true;
+      continue;
     }
     if (argument == '--min' ||
         argument == '--min-file' ||
@@ -66,6 +74,9 @@ Future<void> main(List<String> arguments) async {
     }
   }
   if (minimum == null) _fail('--min is required');
+  if (failUnreported && sources.isEmpty) {
+    _fail('--fail-unreported needs --source');
+  }
 
   final report = File(reportPath ?? 'coverage/lcov.info');
   if (!report.existsSync()) {
@@ -82,7 +93,12 @@ Future<void> main(List<String> arguments) async {
       fileMinimum: fileMinimum,
       exclude: exclude,
       sourceFiles: sourceFiles,
+      onlyDirectives: [
+        for (final path in sourceFiles ?? const <String>[])
+          if (_hasOnlyDirectives(path)) path,
+      ],
       sources: sources,
+      failUnreported: failUnreported,
     );
   } on FormatException catch (error) {
     _fail('${report.path}: ${error.message}');
@@ -135,6 +151,16 @@ List<String> _dartFiles(List<String> sources) {
     }
   }
   return found;
+}
+
+/// Whether the file at [path] holds nothing but directives. A file that
+/// cannot be read as text does not.
+bool _hasOnlyDirectives(String path) {
+  try {
+    return hasOnlyDirectives(File(path).readAsStringSync());
+  } on FileSystemException {
+    return false;
+  }
 }
 
 Never _fail(String message) {
