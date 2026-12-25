@@ -55,6 +55,7 @@ jobs:
 | `min-file-coverage` | `0` (off) | Lowest line coverage in percent a single file may have. See [The coverage gate](#the-coverage-gate). |
 | `coverage-exclude` | generated code | Globs of files that do not count, separated by spaces. |
 | `coverage-source` | empty (off) | Directories with the code that should be tested, usually `lib`, separated by spaces. Their Dart files that are not in the coverage report are listed. See [The coverage gate](#the-coverage-gate). |
+| `coverage-fail-unreported` | `false` | Whether a file of that list fails the check. Needs `coverage-source`. |
 | `define-files` | empty (off) | The files for `--dart-define-from-file`, one per flavour, separated by spaces. JSON or `.env`. See [The define files](#the-define-files). |
 | `define-optional` | empty | Keys that may be missing from some of those files, separated by spaces. |
 | `define-source` | empty (off) | Directories or files of Dart code, usually `lib`, separated by spaces. The keys the code asks for are compared with the define files. Needs `define-files`. |
@@ -104,7 +105,7 @@ Passed: 97.4 % of 38 lines ran (minimum 80.0 %). 2 files counted, 0 excluded.
 | `lib/main.dart` | 96.8 % | 1 |
 ```
 
-On GitHub Actions the same report is added to the summary page of the run, so a failed gate says which files to look at without opening the log. Exit codes: `0` passed, `1` below a minimum, `2` wrong arguments or an unreadable report.
+On GitHub Actions the same report is added to the summary page of the run, so a failed gate says which files to look at without opening the log. Exit codes: `0` passed, `1` below a minimum (or, with `--fail-unreported`, a file that is not in the report), `2` wrong arguments or an unreadable report.
 
 A total hides things. A project at 90 % can hold a file of which hardly a line ever ran, as long as the files around it are well covered. `--min-file` sets a second minimum that every counted file has to reach by itself:
 
@@ -150,7 +151,21 @@ Not in the report: 2 files of `lib`. No test loaded them, or nothing in them can
 - `lib/src/repository.dart`
 ```
 
-The list does not fail the gate. A file with only exports or an interface has nothing that can run, so it is never in a report however well the code around it is tested, and the report cannot tell that file from the forgotten screen. Read the list, and give the files that have nothing to test to `--exclude`; then it says "Every file of `lib` is in the report." when nothing is missing. Paths are compared from their end, so `--source example/lib` finds `lib/main.dart` of a report that was written inside `example`. In the workflow the input is `coverage-source`, relative to the working directory, and it turns the step on without a minimum as well.
+A file in which nothing can run is never in a report, however well the code around it is tested, and the report cannot tell it from the forgotten screen. One kind can be told from its text: a file that holds nothing but `import`, `export`, `part` and `library` lines, like `lib/my_package.dart` with its exports. The tool reads the files that are missing, does not list that kind and says how many there were:
+
+```
+Every file of `lib` is in the report, apart from 1 file that has only directives (`import`, `export`, `part`, `library`): nothing in it can run.
+```
+
+It only says so when it is sure. A directive with an annotation in front, or a file it cannot read, stays in the list. A file with an interface and nothing else stays there as well, because telling it apart takes a parser; give such files to `--exclude`.
+
+By itself the list does not fail the gate. Once it is empty, `--fail-unreported` keeps it that way: a new file that no test loads fails the check with exit code `1`, and the line starts with "Failed, not in the report:".
+
+```sh
+dart run tool/ci_tools/bin/check_coverage.dart --min 80 --source lib --fail-unreported coverage/lcov.info
+```
+
+Paths are compared from their end, so `--source example/lib` finds `lib/main.dart` of a report that was written inside `example`. In the workflow the inputs are `coverage-source`, relative to the working directory, which turns the step on without a minimum as well, and `coverage-fail-unreported`.
 
 ## The release check
 
@@ -480,7 +495,8 @@ What the tool does not check: that a plural has the cases its language needs bey
 - **Lines are counted from the `DA` records.** A source file appears in the report once per test file that loaded it, with its own `LF`/`LH` totals. Adding those up counts lines twice, so the tool merges the records per file first.
 - **No rounding in the verdict.** 79.96 % is printed as "80.0 %" and still fails a minimum of 80, because the comparison uses the line counts.
 - **Two minimums, two verdicts.** With `--min-file` the report says "Passed" or "Failed" once for the total and once for the single files. One word for both would send the reader to the wrong number.
-- **A file that is not in the report is listed, not failed.** It may be untested, or it may hold nothing that can run, and an lcov report does not say which. A gate that fails for a file of exports gets switched off, and then it no longer finds the screen without a test.
+- **A file that is not in the report is listed, and fails only when asked to.** It may be untested, or it may hold nothing that can run, and an lcov report does not say which. A gate that fails for a file of exports gets switched off, and then it no longer finds the screen without a test. So files of only directives are recognised and left out, the rest is a list to read, and `--fail-unreported` is for the project that has emptied it.
+- **Files of only directives are recognised by reading the text, without a parser.** The tool has no dependencies at run time, and the analyzer package would be its largest by far. The reader strips comments, takes the strings out and accepts a file only when every statement is a directive it knows; anything else counts as code. When in doubt it leaves a harmless file in the list rather than take a file with code out of it.
 - **Generated code is excluded by default** (`*.g.dart`, `*.freezed.dart`, generated localisations). It is not written by hand and should not move the number in either direction.
 - **`permissions: contents: read`.** The checks only read the repository.
 - **The release check runs first and reports everything at once.** A tag that does not match the pubspec should fail in seconds, before a build that takes twenty minutes, and one run should be enough to see all that has to be fixed.
