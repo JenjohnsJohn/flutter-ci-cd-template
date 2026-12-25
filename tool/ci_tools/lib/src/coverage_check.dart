@@ -9,11 +9,14 @@ class CoverageResult {
     required List<FileCoverage> files,
     required this.excluded,
     List<String>? unreported,
+    List<String> onlyDirectives = const [],
     List<String> sources = const [],
+    this.failUnreported = false,
   }) : files = List.unmodifiable(files.toList()..sort(_leastCoveredFirst)),
        unreported = unreported == null
            ? null
            : List.unmodifiable(unreported.toList()..sort()),
+       onlyDirectives = List.unmodifiable(onlyDirectives.toList()..sort()),
        sources = List.unmodifiable(sources);
 
   static int _leastCoveredFirst(FileCoverage a, FileCoverage b) {
@@ -37,10 +40,19 @@ class CoverageResult {
   /// The source files that are not in the report, sorted by path, or null
   /// when nobody asked (no list of source files was given).
   ///
-  /// Such a file was not loaded by any test, or nothing in it can run. It
-  /// is listed and does not change [passed]: the report cannot tell the two
-  /// cases apart.
+  /// Such a file was not loaded by any test, or nothing in it can run, and
+  /// the report cannot tell the two cases apart. It is listed, and it changes
+  /// [passed] only with [failUnreported].
   final List<String>? unreported;
+
+  /// The source files that are not in the report and hold nothing but
+  /// directives (`import`, `export`, `part`, `library`), sorted by path.
+  ///
+  /// Nothing in them can run, so they are not in [unreported].
+  final List<String> onlyDirectives;
+
+  /// Whether a file in [unreported] fails the gate.
+  final bool failUnreported;
 
   /// The directories the source files were taken from, as the report
   /// names them.
@@ -70,9 +82,17 @@ class CoverageResult {
         if (file.hit * 100 < fileMinimum * file.found) file,
   ]);
 
-  /// Whether the gate passes: the total reaches [minimum] and no file is
-  /// below [fileMinimum].
-  bool get passed => totalPassed && belowFileMinimum.isEmpty;
+  /// Whether every source file is in the report. True when nobody asked
+  /// for [unreported], and whatever [failUnreported] says.
+  bool get allReported => unreported?.isEmpty ?? true;
+
+  /// Whether the gate passes: the total reaches [minimum], no file is below
+  /// [fileMinimum] and, with [failUnreported], every source file is in the
+  /// report.
+  bool get passed =>
+      totalPassed &&
+      belowFileMinimum.isEmpty &&
+      (!failUnreported || allReported);
 
   /// A Markdown report: one line with the verdict for the total, one for
   /// the single files when there is a [fileMinimum], a table of the files
@@ -125,9 +145,20 @@ class CoverageResult {
 
     if (unreported case final unreported?) {
       final where = sources.isEmpty ? 'the sources' : _join(sources);
+      final skipped = onlyDirectives.length == 1
+          ? '1 file that has only directives '
+                '(`import`, `export`, `part`, `library`): nothing in it can run'
+          : '${onlyDirectives.length} files that have only directives '
+                '(`import`, `export`, `part`, `library`): nothing in them can '
+                'run';
       out.writeln();
       if (unreported.isEmpty) {
-        out.writeln('Every file of $where is in the report.');
+        final every = failUnreported ? 'Passed: every' : 'Every';
+        out.writeln(
+          onlyDirectives.isEmpty
+              ? '$every file of $where is in the report.'
+              : '$every file of $where is in the report, apart from $skipped.',
+        );
       } else {
         final count = unreported.length == 1
             ? '1 file'
@@ -136,7 +167,8 @@ class CoverageResult {
         final are = unreported.length == 1 ? 'It is' : 'They are';
         out
           ..writeln(
-            'Not in the report: $count of $where. No test loaded $them, or '
+            '${failUnreported ? 'Failed, not' : 'Not'} in the report: $count '
+            'of $where. No test loaded $them, or '
             'nothing in $them can run. $are not part of the numbers above.',
           )
           ..writeln();
@@ -145,6 +177,11 @@ class CoverageResult {
         }
         if (unreported.length > maxFiles) {
           out.writeln('- ... ${unreported.length - maxFiles} more');
+        }
+        if (onlyDirectives.isNotEmpty) {
+          out
+            ..writeln()
+            ..writeln('Not listed: $skipped.');
         }
       }
     }
@@ -171,13 +208,18 @@ class CoverageResult {
 /// With [sourceFiles], the paths of the files that were written by hand, the
 /// result lists the ones the report does not have (see [unreportedFiles]).
 /// [sources] are the directories they come from, for the text of the report.
+/// The ones in [onlyDirectives] (see `hasOnlyDirectives`) are not listed when
+/// they are missing, only counted. With [failUnreported] a listed file fails
+/// the gate; that needs [sourceFiles].
 CoverageResult checkCoverage(
   List<FileCoverage> files, {
   required double minimum,
   double? fileMinimum,
   List<Glob> exclude = const [],
   Iterable<String>? sourceFiles,
+  Iterable<String> onlyDirectives = const [],
   List<String> sources = const [],
+  bool failUnreported = false,
 }) {
   if (minimum < 0 || minimum > 100) {
     throw ArgumentError.value(minimum, 'minimum', 'must be between 0 and 100');
@@ -189,6 +231,17 @@ CoverageResult checkCoverage(
       'must be between 0 and 100',
     );
   }
+  if (failUnreported && sourceFiles == null) {
+    throw ArgumentError.value(
+      failUnreported,
+      'failUnreported',
+      'needs sourceFiles',
+    );
+  }
+  final missing = sourceFiles == null
+      ? null
+      : unreportedFiles(sourceFiles, files, exclude: exclude);
+  final withoutCode = {for (final path in onlyDirectives) _normalised(path)};
   final counted = [
     for (final file in files)
       if (!exclude.any((glob) => glob.matches(file.path))) file,
@@ -198,10 +251,10 @@ CoverageResult checkCoverage(
     fileMinimum: fileMinimum,
     files: counted,
     excluded: files.length - counted.length,
-    unreported: sourceFiles == null
-        ? null
-        : unreportedFiles(sourceFiles, files, exclude: exclude),
+    unreported: missing?.where((path) => !withoutCode.contains(path)).toList(),
+    onlyDirectives: [...?missing?.where(withoutCode.contains)],
     sources: sources,
+    failUnreported: failUnreported,
   );
 }
 
