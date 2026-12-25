@@ -298,4 +298,189 @@ void main() {
       expect(markdown, contains('| ... 2 more | | |'));
     });
   });
+
+  group('unreportedFiles', () {
+    test('names the source files the report does not have, sorted', () {
+      expect(
+        unreportedFiles(
+          ['lib/z.dart', 'lib/a.dart', 'lib/src/new.dart', 'lib/b.dart'],
+          [a, b],
+        ),
+        ['lib/src/new.dart', 'lib/z.dart'],
+      );
+    });
+
+    test('is empty when the report has every file', () {
+      expect(unreportedFiles(['lib/a.dart', 'lib/b.dart'], [a, b]), isEmpty);
+      expect(unreportedFiles(<String>[], [a, b]), isEmpty);
+    });
+
+    test('names every file for an empty report', () {
+      expect(unreportedFiles(['lib/a.dart'], []), ['lib/a.dart']);
+    });
+
+    test('leaves out excluded files', () {
+      expect(
+        unreportedFiles(
+          ['lib/new.dart', 'lib/new.g.dart'],
+          [a],
+          exclude: [Glob('**/*.g.dart')],
+        ),
+        ['lib/new.dart'],
+      );
+    });
+
+    test('finds a file of a report written inside a directory', () {
+      // The report of example/ says lib/a.dart.
+      expect(
+        unreportedFiles(['example/lib/a.dart', 'example/lib/c.dart'], [a]),
+        ['example/lib/c.dart'],
+      );
+    });
+
+    test('finds a file the report names with its whole path', () {
+      const whole = FileCoverage(
+        '/home/runner/work/app/lib/a.dart',
+        found: 1,
+        hit: 1,
+      );
+
+      expect(unreportedFiles(['lib/a.dart', 'lib/c.dart'], [whole]), [
+        'lib/c.dart',
+      ]);
+    });
+
+    test('compares whole names, not the ends of names', () {
+      // mylib/a.dart is not lib/a.dart, and src/a.dart is not a.dart of lib.
+      const myLib = FileCoverage('mylib/a.dart', found: 1, hit: 1);
+      const inSrc = FileCoverage('lib/src/a.dart', found: 1, hit: 1);
+
+      expect(unreportedFiles(['lib/a.dart'], [myLib]), ['lib/a.dart']);
+      expect(unreportedFiles(['mylib/a.dart'], [a]), ['mylib/a.dart']);
+      expect(unreportedFiles(['lib/a.dart'], [inSrc]), ['lib/a.dart']);
+    });
+
+    test('reads ./ and backslashes like the report does', () {
+      const windows = FileCoverage(r'lib\src\w.dart', found: 1, hit: 1);
+
+      expect(
+        unreportedFiles(
+          ['./lib/a.dart', r'lib\src\w.dart', r'.\lib\c.dart'],
+          [a, windows],
+        ),
+        ['lib/c.dart'],
+      );
+    });
+
+    test('names a file once', () {
+      expect(unreportedFiles(['lib/c.dart', './lib/c.dart'], [a]), [
+        'lib/c.dart',
+      ]);
+    });
+  });
+
+  group('source files', () {
+    CoverageResult check(List<String>? sourceFiles, {double minimum = 0}) {
+      return checkCoverage(
+        [a, b, generated],
+        minimum: minimum,
+        exclude: [Glob('**/*.g.dart')],
+        sourceFiles: sourceFiles,
+        sources: ['lib'],
+      );
+    }
+
+    test('nothing is said without a list of source files', () {
+      final result = check(null);
+
+      expect(result.unreported, isNull);
+      expect(result.toMarkdown(), isNot(contains('report')));
+    });
+
+    test('the report says that every file is there', () {
+      final result = check(['lib/a.dart', 'lib/b.dart', 'lib/b.g.dart']);
+
+      expect(result.unreported, isEmpty);
+      expect(
+        result.toMarkdown(),
+        endsWith('\nEvery file of `lib` is in the report.\n'),
+      );
+    });
+
+    test('the report lists one file after the table', () {
+      final result = check(['lib/a.dart', 'lib/c.dart', 'lib/c.g.dart']);
+
+      expect(result.unreported, ['lib/c.dart']);
+      expect(
+        result.toMarkdown(),
+        endsWith(
+          '| `lib/b.dart` | 50.0 % | 5 |\n'
+          '\n'
+          'Not in the report: 1 file of `lib`. No test loaded it, or '
+          'nothing in it can run. It is not part of the numbers above.\n'
+          '\n'
+          '- `lib/c.dart`\n',
+        ),
+      );
+    });
+
+    test('the report lists several files, sorted', () {
+      final result = check(['lib/d.dart', 'lib/c.dart']);
+
+      expect(
+        result.toMarkdown(),
+        endsWith(
+          'Not in the report: 2 files of `lib`. No test loaded them, or '
+          'nothing in them can run. They are not part of the numbers above.\n'
+          '\n'
+          '- `lib/c.dart`\n'
+          '- `lib/d.dart`\n',
+        ),
+      );
+    });
+
+    test('a file that is not in the report does not fail the gate', () {
+      final result = check(['lib/c.dart'], minimum: 75);
+
+      expect(result.unreported, hasLength(1));
+      expect(result.passed, isTrue);
+      expect(result.percent, 75);
+      expect(result.files, hasLength(2));
+      expect(result.excluded, 1);
+    });
+
+    test('the list is cut like the table', () {
+      final result = check([for (var i = 1; i <= 5; i++) 'lib/n$i.dart']);
+      final markdown = result.toMarkdown(maxFiles: 3);
+
+      expect(markdown, contains('Not in the report: 5 files of `lib`.'));
+      expect(markdown, endsWith('- `lib/n3.dart`\n- ... 2 more\n'));
+      expect(markdown, isNot(contains('n4.dart')));
+
+      expect(result.toMarkdown(maxFiles: 5), endsWith('- `lib/n5.dart`\n'));
+    });
+
+    test('the report names every directory', () {
+      String where(List<String> sources) => checkCoverage(
+        [a],
+        minimum: 0,
+        sourceFiles: ['lib/a.dart'],
+        sources: sources,
+      ).toMarkdown();
+
+      expect(where(['lib', 'bin']), contains('of `lib` and `bin` is'));
+      expect(
+        where(['lib', 'bin', 'tool']),
+        contains('of `lib`, `bin` and `tool` is'),
+      );
+      expect(where([]), contains('Every file of the sources is'));
+    });
+
+    test('the lists cannot be changed', () {
+      final result = check(['lib/c.dart']);
+
+      expect(() => result.unreported!.add('x'), throwsUnsupportedError);
+      expect(() => result.sources.add('x'), throwsUnsupportedError);
+    });
+  });
 }

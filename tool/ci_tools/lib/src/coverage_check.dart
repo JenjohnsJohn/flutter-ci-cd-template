@@ -8,7 +8,13 @@ class CoverageResult {
     this.fileMinimum,
     required List<FileCoverage> files,
     required this.excluded,
-  }) : files = List.unmodifiable(files.toList()..sort(_leastCoveredFirst));
+    List<String>? unreported,
+    List<String> sources = const [],
+  }) : files = List.unmodifiable(files.toList()..sort(_leastCoveredFirst)),
+       unreported = unreported == null
+           ? null
+           : List.unmodifiable(unreported.toList()..sort()),
+       sources = List.unmodifiable(sources);
 
   static int _leastCoveredFirst(FileCoverage a, FileCoverage b) {
     final byPercent = a.percent.compareTo(b.percent);
@@ -27,6 +33,18 @@ class CoverageResult {
 
   /// Number of files left out by an exclude pattern.
   final int excluded;
+
+  /// The source files that are not in the report, sorted by path, or null
+  /// when nobody asked (no list of source files was given).
+  ///
+  /// Such a file was not loaded by any test, or nothing in it can run. It
+  /// is listed and does not change [passed]: the report cannot tell the two
+  /// cases apart.
+  final List<String>? unreported;
+
+  /// The directories the source files were taken from, as the report
+  /// names them.
+  final List<String> sources;
 
   int get found => files.fold(0, (sum, file) => sum + file.found);
 
@@ -57,8 +75,9 @@ class CoverageResult {
   bool get passed => totalPassed && belowFileMinimum.isEmpty;
 
   /// A Markdown report: one line with the verdict for the total, one for
-  /// the single files when there is a [fileMinimum], and a table of the
-  /// files that have lines which never ran, at most [maxFiles] of them.
+  /// the single files when there is a [fileMinimum], a table of the files
+  /// that have lines which never ran, at most [maxFiles] of them, and the
+  /// list of [unreported] files, cut the same way.
   ///
   /// The table is sorted least covered first, so the files below the
   /// minimum for a single file are its first rows.
@@ -103,7 +122,41 @@ class CoverageResult {
         out.writeln('| ... ${incomplete.length - maxFiles} more | | |');
       }
     }
+
+    if (unreported case final unreported?) {
+      final where = sources.isEmpty ? 'the sources' : _join(sources);
+      out.writeln();
+      if (unreported.isEmpty) {
+        out.writeln('Every file of $where is in the report.');
+      } else {
+        final count = unreported.length == 1
+            ? '1 file'
+            : '${unreported.length} files';
+        final them = unreported.length == 1 ? 'it' : 'them';
+        final are = unreported.length == 1 ? 'It is' : 'They are';
+        out
+          ..writeln(
+            'Not in the report: $count of $where. No test loaded $them, or '
+            'nothing in $them can run. $are not part of the numbers above.',
+          )
+          ..writeln();
+        for (final path in unreported.take(maxFiles)) {
+          out.writeln('- `$path`');
+        }
+        if (unreported.length > maxFiles) {
+          out.writeln('- ... ${unreported.length - maxFiles} more');
+        }
+      }
+    }
     return out.toString();
+  }
+
+  /// "`lib`", "`lib` and `bin`", "`lib`, `bin` and `tool`".
+  static String _join(List<String> names) {
+    final quoted = [for (final name in names) '`$name`'];
+    if (quoted.length == 1) return quoted.single;
+    final last = quoted.removeLast();
+    return '${quoted.join(', ')} and $last';
   }
 
   static String _format(double value) => value.toStringAsFixed(1);
@@ -114,11 +167,17 @@ class CoverageResult {
 ///
 /// With [fileMinimum], every counted file has to reach that percentage by
 /// itself as well.
+///
+/// With [sourceFiles], the paths of the files that were written by hand, the
+/// result lists the ones the report does not have (see [unreportedFiles]).
+/// [sources] are the directories they come from, for the text of the report.
 CoverageResult checkCoverage(
   List<FileCoverage> files, {
   required double minimum,
   double? fileMinimum,
   List<Glob> exclude = const [],
+  Iterable<String>? sourceFiles,
+  List<String> sources = const [],
 }) {
   if (minimum < 0 || minimum > 100) {
     throw ArgumentError.value(minimum, 'minimum', 'must be between 0 and 100');
@@ -139,5 +198,49 @@ CoverageResult checkCoverage(
     fileMinimum: fileMinimum,
     files: counted,
     excluded: files.length - counted.length,
+    unreported: sourceFiles == null
+        ? null
+        : unreportedFiles(sourceFiles, files, exclude: exclude),
+    sources: sources,
   );
 }
+
+/// The [sourceFiles] that are not in [report], sorted and each once, without
+/// the ones that match a pattern of [exclude].
+///
+/// A report has a file only when a test loaded it and something in it can
+/// run, so a file nobody tests is missing from it and from every percentage.
+///
+/// Paths are compared from their end, because the two sides seldom start at
+/// the same directory: `example/lib/a.dart` is `lib/a.dart` in a report that
+/// was written inside `example`, and a report can also hold whole paths
+/// (`/home/runner/work/app/lib/a.dart`). A pattern of [exclude] is tried on
+/// the path as it was given.
+List<String> unreportedFiles(
+  Iterable<String> sourceFiles,
+  List<FileCoverage> report, {
+  List<Glob> exclude = const [],
+}) {
+  final reported = [for (final file in report) _normalised(file.path)];
+  final missing = <String>{};
+  for (final source in sourceFiles) {
+    final path = _normalised(source);
+    if (exclude.any((glob) => glob.matches(path))) continue;
+    if (reported.any((other) => _samePlace(path, other))) continue;
+    missing.add(path);
+  }
+  return missing.toList()..sort();
+}
+
+/// Forward slashes, and no `./` in front.
+String _normalised(String path) {
+  var result = path.replaceAll(r'\', '/');
+  while (result.startsWith('./')) {
+    result = result.substring(2);
+  }
+  return result;
+}
+
+/// Whether one path is the other, or its end from a slash on.
+bool _samePlace(String a, String b) =>
+    a == b || a.endsWith('/$b') || b.endsWith('/$a');
