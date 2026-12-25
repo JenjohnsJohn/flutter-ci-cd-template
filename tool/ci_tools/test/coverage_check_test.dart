@@ -379,6 +379,116 @@ void main() {
     });
   });
 
+  group('unreportedFiles, a pattern written for the report', () {
+    // The report of example/ says lib/a.dart; the sources are given from
+    // the directory above it.
+    const sources = [
+      'example/lib/a.dart',
+      'example/lib/gen/api.dart',
+      'example/lib/src/screen.dart',
+    ];
+
+    test('leaves out a file by the path the report would have', () {
+      expect(unreportedFiles(sources, [a], exclude: [Glob('lib/gen/**')]), [
+        'example/lib/src/screen.dart',
+      ]);
+    });
+
+    test('still leaves out a file by the path as it was given', () {
+      expect(
+        unreportedFiles(sources, [a], exclude: [Glob('example/lib/gen/**')]),
+        ['example/lib/src/screen.dart'],
+      );
+    });
+
+    test('the file is listed without a pattern for it', () {
+      expect(unreportedFiles(sources, [a], exclude: [Glob('lib/other/**')]), [
+        'example/lib/gen/api.dart',
+        'example/lib/src/screen.dart',
+      ]);
+    });
+
+    test('works for a report with whole paths', () {
+      const whole = FileCoverage(
+        '/home/runner/work/app/lib/a.dart',
+        found: 1,
+        hit: 1,
+      );
+
+      expect(
+        unreportedFiles(
+          ['lib/a.dart', 'lib/gen/api.dart', 'lib/c.dart'],
+          [whole],
+          exclude: [Glob('/home/runner/work/app/lib/gen/**')],
+        ),
+        ['lib/c.dart'],
+      );
+    });
+
+    test('a report without any of the source files teaches nothing', () {
+      const other = FileCoverage('lib/other.dart', found: 1, hit: 1);
+
+      expect(
+        unreportedFiles(
+          ['example/lib/gen/api.dart'],
+          [other],
+          exclude: [Glob('lib/gen/**')],
+        ),
+        ['example/lib/gen/api.dart'],
+      );
+    });
+
+    test('the start of the path is replaced, not cut anywhere', () {
+      // The report would say lib/lib/gen/api.dart, which the pattern does
+      // not match. Trying every end of the path would leave the file out.
+      expect(
+        unreportedFiles(
+          ['example/lib/a.dart', 'example/lib/lib/gen/api.dart'],
+          [a],
+          exclude: [Glob('lib/gen/**')],
+        ),
+        ['example/lib/lib/gen/api.dart'],
+      );
+    });
+
+    test('a file of another directory keeps its path', () {
+      // Nothing was learnt about toolbox/: the report has no file of it.
+      // The name is as long as example/ on purpose.
+      expect(
+        unreportedFiles(
+          ['example/lib/a.dart', 'toolbox/lib/gen/api.dart'],
+          [a],
+          exclude: [Glob('lib/gen/**')],
+        ),
+        ['toolbox/lib/gen/api.dart'],
+      );
+    });
+
+    test('reads ./ and backslashes first', () {
+      expect(
+        unreportedFiles(
+          [r'.\example\lib\a.dart', r'.\example\lib\gen\api.dart'],
+          [a],
+          exclude: [Glob('lib/gen/**')],
+        ),
+        isEmpty,
+      );
+    });
+
+    test('checkCoverage passes it on: not listed, the gate passes', () {
+      final result = checkCoverage(
+        [a],
+        minimum: 0,
+        exclude: [Glob('lib/gen/**')],
+        sourceFiles: ['example/lib/a.dart', 'example/lib/gen/api.dart'],
+        failUnreported: true,
+      );
+
+      expect(result.unreported, isEmpty);
+      expect(result.passed, isTrue);
+    });
+  });
+
   group('source files', () {
     CoverageResult check(List<String>? sourceFiles, {double minimum = 0}) {
       return checkCoverage(

@@ -333,6 +333,26 @@ void main() {
       expect(run([...arguments, '--exclude', '**/api.dart', path]).exitCode, 0);
     });
 
+    test('a pattern written for the report leaves a source file out', () {
+      // The workflow's case: the report was written inside example/ and says
+      // lib/a.dart, the directory is given from outside.
+      write('example/lib/a.dart', 'void a() {}\n');
+      write('example/lib/gen/api.dart', 'void api() {}\n');
+      final arguments = [
+        '--min', '1', '--fail-unreported', //
+        '--source', '${temp.path}/example/lib',
+      ];
+      final path = report(half);
+
+      final listed = run([...arguments, path]);
+      expect(listed.exitCode, 1);
+      expect(listed.stdout, contains('example/lib/gen/api.dart'));
+
+      final result = run([...arguments, '--exclude', 'lib/gen/**', path]);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('Passed: every file of'));
+    });
+
     test('exit code 2 without --source', () {
       final result = run(['--min', '1', '--fail-unreported', report(half)]);
 

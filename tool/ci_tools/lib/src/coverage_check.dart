@@ -267,8 +267,15 @@ CoverageResult checkCoverage(
 /// Paths are compared from their end, because the two sides seldom start at
 /// the same directory: `example/lib/a.dart` is `lib/a.dart` in a report that
 /// was written inside `example`, and a report can also hold whole paths
-/// (`/home/runner/work/app/lib/a.dart`). A pattern of [exclude] is tried on
-/// the path as it was given.
+/// (`/home/runner/work/app/lib/a.dart`).
+///
+/// A pattern of [exclude] is tried on the path as it was given and on the
+/// path the report would have for the file. The patterns are written for
+/// the report, and `lib/gen/**` has to leave out `example/lib/gen/a.dart`
+/// too. How the report names a file is learnt from the files both sides
+/// have: the report says `lib/a.dart` for `example/lib/a.dart`, so it would
+/// say `lib/gen/a.dart` here. A report that has none of the source files
+/// teaches nothing, and only the path as given is tried.
 List<String> unreportedFiles(
   Iterable<String> sourceFiles,
   List<FileCoverage> report, {
@@ -276,14 +283,39 @@ List<String> unreportedFiles(
 }) {
   final reported = [for (final file in report) _normalised(file.path)];
   final missing = <String>{};
+  final renames = <_Rename>{};
   for (final source in sourceFiles) {
     final path = _normalised(source);
-    if (exclude.any((glob) => glob.matches(path))) continue;
-    if (reported.any((other) => _samePlace(path, other))) continue;
-    missing.add(path);
+    var found = false;
+    for (final other in reported) {
+      if (!_samePlace(path, other)) continue;
+      found = true;
+      if (path.length > other.length) {
+        renames.add((path.substring(0, path.length - other.length), ''));
+      } else if (other.length > path.length) {
+        renames.add(('', other.substring(0, other.length - path.length)));
+      }
+    }
+    if (!found) missing.add(path);
   }
-  return missing.toList()..sort();
+  bool excluded(String path) {
+    if (exclude.any((glob) => glob.matches(path))) return true;
+    for (final (from, to) in renames) {
+      if (!path.startsWith(from)) continue;
+      final inReport = '$to${path.substring(from.length)}';
+      if (exclude.any((glob) => glob.matches(inReport))) return true;
+    }
+    return false;
+  }
+
+  return [
+    for (final path in missing)
+      if (!excluded(path)) path,
+  ]..sort();
 }
+
+/// The start of a source path and what the report has in its place.
+typedef _Rename = (String, String);
 
 /// Forward slashes, and no `./` in front.
 String _normalised(String path) {
