@@ -101,6 +101,130 @@ void main() {
     });
   });
 
+  group('--source', () {
+    Directory sources(List<String> files, {String name = 'lib'}) {
+      for (final file in files) {
+        File('${temp.path}/$name/$file')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('void main() {}\n');
+      }
+      return Directory('${temp.path}/$name');
+    }
+
+    // The report has whole paths, like one made from a `dart test` run.
+    String reportFor(List<String> files) => report(
+      [
+        for (final file in files)
+          'SF:${temp.path}/lib/$file\nDA:1,1\nend_of_record\n',
+      ].join(),
+    );
+
+    test('lists the Dart files that are not in the report', () {
+      final lib = sources([
+        'a.dart',
+        'src/b.dart',
+        'src/deep/c.dart',
+        'src/notes.md',
+        'src/d.g.dart',
+        '.hidden/e.dart',
+      ]);
+
+      final result = run([
+        '--min',
+        '100',
+        '--exclude',
+        '**/*.g.dart',
+        '--source',
+        lib.path,
+        reportFor(['a.dart']),
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+        result.stdout,
+        contains('Not in the report: 2 files of `${lib.path}`.'),
+      );
+      expect(
+        result.stdout,
+        endsWith(
+          '- `${lib.path}/src/b.dart`\n'
+          '- `${lib.path}/src/deep/c.dart`\n',
+        ),
+      );
+    });
+
+    test('says so when every file is in the report', () {
+      final lib = sources(['a.dart', 'src/b.dart']);
+
+      final result = run([
+        '--min',
+        '100',
+        '--source',
+        '${lib.path}/',
+        reportFor(['a.dart', 'src/b.dart']),
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+        result.stdout,
+        endsWith('Every file of `${lib.path}` is in the report.\n'),
+      );
+    });
+
+    test('takes several directories', () {
+      final lib = sources(['a.dart']);
+      final bin = sources(['tool.dart'], name: 'bin');
+
+      final result = run([
+        '--min',
+        '0',
+        '--source',
+        lib.path,
+        '--source',
+        bin.path,
+        reportFor(['a.dart']),
+      ]);
+
+      expect(
+        result.stdout,
+        contains('1 file of `${lib.path}` and `${bin.path}`.'),
+      );
+      expect(result.stdout, endsWith('- `${bin.path}/tool.dart`\n'));
+    });
+
+    test('the exit code still follows the minimum alone', () {
+      final lib = sources(['a.dart', 'new.dart']);
+      final path = report('SF:${temp.path}/lib/a.dart\nDA:1,1\nDA:2,0\n');
+
+      expect(run(['--min', '50', '--source', lib.path, path]).exitCode, 0);
+      expect(run(['--min', '51', '--source', lib.path, path]).exitCode, 1);
+    });
+
+    test('nothing is listed without it', () {
+      sources(['new.dart']);
+
+      final result = run([
+        '--min',
+        '0',
+        reportFor(['a.dart']),
+      ]);
+
+      expect(result.stdout, isNot(contains('report')));
+    });
+
+    test('exit code 2 for a directory that is not there', () {
+      final path = report(half);
+
+      final result = run(['--min', '1', '--source', '${temp.path}/no', path]);
+      expect(result.exitCode, 2);
+      expect(result.stderr, contains('${temp.path}/no is not a directory'));
+
+      final file = File('${temp.path}/file.dart')..writeAsStringSync('');
+      expect(run(['--min', '1', '--source', file.path, path]).exitCode, 2);
+      expect(run(['--min', '1', path, '--source']).exitCode, 2);
+    });
+  });
+
   test('--min rejects NaN', () {
     final result = run(['--min', 'NaN', report(half)]);
 
