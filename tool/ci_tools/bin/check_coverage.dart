@@ -6,13 +6,18 @@ const _usage = '''
 Fails when the line coverage of an lcov report is below a minimum.
 
 Usage: dart run bin/check_coverage.dart --min <percent> [--min-file <percent>]
-                                        [--exclude <glob>]... [report]
+                                        [--exclude <glob>]... [--source <dir>]...
+                                        [report]
 
   --min <percent>       Lowest line coverage of all files together that
                         passes, 0 to 100.
   --min-file <percent>  Lowest line coverage a single file may have, 0 to
                         100. Without it, files are not judged one by one.
   --exclude <glob>      Files that do not count, for example "**/*.g.dart".
+                        May be given several times.
+  --source <dir>        A directory with the code that should be tested, for
+                        example "lib". Its Dart files that are not in the
+                        report are listed; they do not fail the check.
                         May be given several times.
   report                Path of the report. Default: coverage/lcov.info
 
@@ -22,6 +27,7 @@ Future<void> main(List<String> arguments) async {
   double? minimum;
   double? fileMinimum;
   final exclude = <Glob>[];
+  final sources = <String>[];
   String? reportPath;
 
   for (var i = 0; i < arguments.length; i++) {
@@ -32,11 +38,14 @@ Future<void> main(List<String> arguments) async {
     }
     if (argument == '--min' ||
         argument == '--min-file' ||
-        argument == '--exclude') {
+        argument == '--exclude' ||
+        argument == '--source') {
       if (i + 1 >= arguments.length) _fail('$argument needs a value');
       final value = arguments[++i];
       if (argument == '--exclude') {
         exclude.add(Glob(value));
+      } else if (argument == '--source') {
+        sources.add(_directoryName(value));
       } else {
         final percent = double.tryParse(value);
         if (percent == null || !(percent >= 0 && percent <= 100)) {
@@ -63,6 +72,8 @@ Future<void> main(List<String> arguments) async {
     _fail('${report.path} does not exist - run the tests with --coverage');
   }
 
+  final sourceFiles = sources.isEmpty ? null : _dartFiles(sources);
+
   final CoverageResult result;
   try {
     result = checkCoverage(
@@ -70,6 +81,8 @@ Future<void> main(List<String> arguments) async {
       minimum: minimum,
       fileMinimum: fileMinimum,
       exclude: exclude,
+      sourceFiles: sourceFiles,
+      sources: sources,
     );
   } on FormatException catch (error) {
     _fail('${report.path}: ${error.message}');
@@ -86,6 +99,42 @@ Future<void> main(List<String> arguments) async {
 
   // Not exit(): the output above has to be flushed first.
   exitCode = result.passed ? 0 : 1;
+}
+
+/// [value] with forward slashes and without `./` in front or a slash at the
+/// end, so the report names the directory the way the paths in it start.
+String _directoryName(String value) {
+  var name = value.replaceAll(r'\', '/');
+  while (name.startsWith('./')) {
+    name = name.substring(2);
+  }
+  while (name.length > 1 && name.endsWith('/')) {
+    name = name.substring(0, name.length - 1);
+  }
+  return name.isEmpty ? '.' : name;
+}
+
+/// The Dart files below the directories [sources]. Directories whose name
+/// starts with a dot are left out.
+List<String> _dartFiles(List<String> sources) {
+  final found = <String>[];
+  for (final source in sources) {
+    final directory = Directory(source);
+    if (!directory.existsSync()) {
+      _fail('--source: $source is not a directory');
+    }
+    for (final entity in directory.listSync(recursive: true)) {
+      if (entity is! File) continue;
+      final relative = entity.path
+          .substring(directory.path.length)
+          .replaceAll(r'\', '/')
+          .replaceFirst(RegExp('^/+'), '');
+      if (!relative.endsWith('.dart')) continue;
+      if (relative.split('/').any((part) => part.startsWith('.'))) continue;
+      found.add(source == '.' ? relative : '$source/$relative');
+    }
+  }
+  return found;
 }
 
 Never _fail(String message) {
