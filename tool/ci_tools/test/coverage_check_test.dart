@@ -483,4 +483,278 @@ void main() {
       expect(() => result.sources.add('x'), throwsUnsupportedError);
     });
   });
+
+  group('files of only directives', () {
+    CoverageResult check(
+      List<String> sourceFiles, {
+      List<String> onlyDirectives = const [],
+      bool failUnreported = false,
+      List<Glob>? exclude,
+    }) {
+      return checkCoverage(
+        [a, b, generated],
+        minimum: 0,
+        exclude: exclude ?? [Glob('**/*.g.dart')],
+        sourceFiles: sourceFiles,
+        onlyDirectives: onlyDirectives,
+        sources: ['lib'],
+        failUnreported: failUnreported,
+      );
+    }
+
+    test('are counted, not listed', () {
+      final result = check(
+        ['lib/a.dart', 'lib/app.dart', 'lib/c.dart', 'lib/models.dart'],
+        onlyDirectives: ['lib/models.dart', 'lib/app.dart'],
+      );
+
+      expect(result.unreported, ['lib/c.dart']);
+      expect(result.onlyDirectives, ['lib/app.dart', 'lib/models.dart']);
+    });
+
+    test('are nobody\'s business when the report has them', () {
+      // A file of directives that is in the report after all, for example
+      // because the text was read wrongly, is an ordinary file.
+      final result = check(
+        ['lib/a.dart', 'lib/b.dart'],
+        onlyDirectives: ['lib/a.dart'],
+      );
+
+      expect(result.unreported, isEmpty);
+      expect(result.onlyDirectives, isEmpty);
+    });
+
+    test('are left out when excluded, like any other file', () {
+      final result = check(
+        ['lib/a.dart', 'lib/models.dart'],
+        onlyDirectives: ['lib/models.dart'],
+        exclude: [Glob('lib/models.dart')],
+      );
+
+      expect(result.unreported, isEmpty);
+      expect(result.onlyDirectives, isEmpty);
+    });
+
+    test('are found with ./ and backslashes as well', () {
+      final result = check(
+        ['./lib/models.dart', r'lib\app.dart', 'lib/c.dart'],
+        onlyDirectives: [r'lib\models.dart', './lib/app.dart'],
+      );
+
+      expect(result.unreported, ['lib/c.dart']);
+      expect(result.onlyDirectives, ['lib/app.dart', 'lib/models.dart']);
+    });
+
+    test('a path that is no source file changes nothing', () {
+      final result = check(['lib/a.dart'], onlyDirectives: ['lib/other.dart']);
+
+      expect(result.unreported, isEmpty);
+      expect(result.onlyDirectives, isEmpty);
+    });
+
+    test('there are none without a list of source files', () {
+      final result = checkCoverage(
+        [a],
+        minimum: 0,
+        onlyDirectives: ['lib/models.dart'],
+      );
+
+      expect(result.unreported, isNull);
+      expect(result.onlyDirectives, isEmpty);
+      expect(result.toMarkdown(), isNot(contains('directives')));
+    });
+
+    test('a result made by hand sorts them too', () {
+      final result = CoverageResult(
+        minimum: 0,
+        files: const [],
+        excluded: 0,
+        unreported: const [],
+        onlyDirectives: const ['lib/b.dart', 'lib/a.dart'],
+      );
+
+      expect(result.onlyDirectives, ['lib/a.dart', 'lib/b.dart']);
+    });
+
+    test('the list cannot be changed', () {
+      final result = check(
+        ['lib/models.dart'],
+        onlyDirectives: ['lib/models.dart'],
+      );
+
+      expect(() => result.onlyDirectives.add('x'), throwsUnsupportedError);
+    });
+
+    test('the report names one after "every file"', () {
+      final result = check(
+        ['lib/a.dart', 'lib/models.dart'],
+        onlyDirectives: ['lib/models.dart'],
+      );
+
+      expect(
+        result.toMarkdown(),
+        endsWith(
+          '\nEvery file of `lib` is in the report, apart from 1 file that '
+          'has only directives (`import`, `export`, `part`, `library`): '
+          'nothing in it can run.\n',
+        ),
+      );
+    });
+
+    test('the report counts several', () {
+      final result = check(
+        ['lib/a.dart', 'lib/app.dart', 'lib/models.dart'],
+        onlyDirectives: ['lib/app.dart', 'lib/models.dart'],
+      );
+
+      expect(
+        result.toMarkdown(),
+        contains(
+          'apart from 2 files that have only directives (`import`, '
+          '`export`, `part`, `library`): nothing in them can run.\n',
+        ),
+      );
+    });
+
+    test('the report names them after the list of the other files', () {
+      final result = check(
+        ['lib/c.dart', 'lib/models.dart'],
+        onlyDirectives: ['lib/models.dart'],
+      );
+
+      expect(
+        result.toMarkdown(),
+        endsWith(
+          '\nNot in the report: 1 file of `lib`. No test loaded it, or '
+          'nothing in it can run. It is not part of the numbers above.\n'
+          '\n'
+          '- `lib/c.dart`\n'
+          '\n'
+          'Not listed: 1 file that has only directives (`import`, `export`, '
+          '`part`, `library`): nothing in it can run.\n',
+        ),
+      );
+      expect(result.toMarkdown(), isNot(contains('models.dart')));
+    });
+
+    test('the report comes after a list that was cut', () {
+      final result = check(
+        [for (var i = 10; i < 22; i++) 'lib/x$i.dart', 'lib/models.dart'],
+        onlyDirectives: ['lib/models.dart'],
+      );
+
+      expect(
+        result.toMarkdown(),
+        endsWith(
+          '- ... 2 more\n\nNot listed: 1 file that has only '
+          'directives (`import`, `export`, `part`, `library`): nothing in '
+          'it can run.\n',
+        ),
+      );
+    });
+  });
+
+  group('failUnreported', () {
+    CoverageResult check(
+      List<String> sourceFiles, {
+      List<String> onlyDirectives = const [],
+      bool failUnreported = true,
+      double minimum = 0,
+    }) {
+      return checkCoverage(
+        [a, b],
+        minimum: minimum,
+        sourceFiles: sourceFiles,
+        onlyDirectives: onlyDirectives,
+        sources: ['lib'],
+        failUnreported: failUnreported,
+      );
+    }
+
+    test('a file that is not in the report fails the gate', () {
+      final result = check(['lib/a.dart', 'lib/c.dart']);
+
+      expect(result.allReported, isFalse);
+      expect(result.totalPassed, isTrue);
+      expect(result.passed, isFalse);
+    });
+
+    test('the same file does not fail it without the switch', () {
+      final result = check(['lib/a.dart', 'lib/c.dart'], failUnreported: false);
+
+      expect(result.allReported, isFalse);
+      expect(result.passed, isTrue);
+    });
+
+    test('the gate passes when every file is in the report', () {
+      final result = check(['lib/a.dart', 'lib/b.dart']);
+
+      expect(result.allReported, isTrue);
+      expect(result.passed, isTrue);
+    });
+
+    test('a file of only directives does not fail the gate', () {
+      final result = check(
+        ['lib/a.dart', 'lib/models.dart'],
+        onlyDirectives: ['lib/models.dart'],
+      );
+
+      expect(result.passed, isTrue);
+    });
+
+    test('does not rescue a total that is too low', () {
+      final result = check(['lib/a.dart', 'lib/b.dart'], minimum: 90);
+
+      expect(result.allReported, isTrue);
+      expect(result.passed, isFalse);
+    });
+
+    test('needs the list of source files', () {
+      expect(
+        () => checkCoverage([a], minimum: 0, failUnreported: true),
+        throwsA(
+          isA<ArgumentError>().having((e) => e.name, 'name', 'failUnreported'),
+        ),
+      );
+    });
+
+    test('everything is reported when nobody asked', () {
+      expect(checkCoverage([a], minimum: 0).allReported, isTrue);
+    });
+
+    test('the report gives a verdict when it passes', () {
+      expect(
+        check(['lib/a.dart']).toMarkdown(),
+        endsWith('\nPassed: every file of `lib` is in the report.\n'),
+      );
+      expect(
+        check(
+          ['lib/a.dart', 'lib/models.dart'],
+          onlyDirectives: ['lib/models.dart'],
+        ).toMarkdown(),
+        contains(
+          '\nPassed: every file of `lib` is in the report, apart from 1 ',
+        ),
+      );
+    });
+
+    test('the report gives a verdict when it fails', () {
+      expect(
+        check(['lib/c.dart', 'lib/d.dart']).toMarkdown(),
+        contains(
+          '\nFailed, not in the report: 2 files of `lib`. No test loaded '
+          'them, or nothing in them can run. They are not part of the '
+          'numbers above.\n\n- `lib/c.dart`\n- `lib/d.dart`\n',
+        ),
+      );
+    });
+
+    test('the report has no verdict without the switch', () {
+      final passed = check(['lib/a.dart'], failUnreported: false);
+      final missing = check(['lib/c.dart'], failUnreported: false);
+
+      expect(passed.toMarkdown(), contains('\nEvery file of `lib` is'));
+      expect(missing.toMarkdown(), contains('\nNot in the report: 1 file'));
+    });
+  });
 }

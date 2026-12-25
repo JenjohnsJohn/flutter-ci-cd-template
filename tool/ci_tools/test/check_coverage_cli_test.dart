@@ -225,6 +225,122 @@ void main() {
     });
   });
 
+  group('files of only directives', () {
+    void write(String path, String text) {
+      File('${temp.path}/$path')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(text);
+    }
+
+    test('are read from the source directory and not listed', () {
+      write('lib/a.dart', 'void a() {}\n');
+      write('lib/models.dart', "/// The models.\nexport 'src/a.dart';\n");
+      write('lib/empty.dart', '');
+      write('lib/screen.dart', "import 'a.dart';\nvoid screen() => a();\n");
+
+      final result = run([
+        '--min', '1', '--source', '${temp.path}/lib', report(half), //
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('Not in the report: 1 file of'));
+      expect(result.stdout, contains('lib/screen.dart`'));
+      expect(result.stdout, isNot(contains('models.dart')));
+      expect(result.stdout, isNot(contains('empty.dart')));
+      expect(
+        result.stdout,
+        contains('Not listed: 2 files that have only directives'),
+      );
+    });
+
+    test('a file that is not text is listed', () {
+      write('lib/a.dart', 'void a() {}\n');
+      File('${temp.path}/lib/odd.dart').writeAsBytesSync([0xff, 0xfe, 0x00]);
+
+      final result = run([
+        '--min', '1', '--source', '${temp.path}/lib', report(half), //
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('lib/odd.dart`'));
+      expect(result.stdout, isNot(contains('only directives')));
+    });
+
+    test('are read below a relative directory with ./ and a slash', () {
+      // Inside the package, because the tool runs there; .dart_tool is
+      // not checked in.
+      final lib = Directory('.dart_tool').createTempSync('lib_');
+      addTearDown(() => lib.deleteSync(recursive: true));
+      File('${lib.path}/a.dart').writeAsStringSync('void a() {}\n');
+      File('${lib.path}/models.dart').writeAsStringSync("export 'a.dart';\n");
+      final path = report('SF:${lib.path}/a.dart\nDA:1,1\nend_of_record\n');
+
+      final result = run(['--min', '1', '--source', './${lib.path}/', path]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(
+        result.stdout,
+        contains(
+          'Every file of `${lib.path}` is in the report, apart from 1 file',
+        ),
+      );
+    });
+  });
+
+  group('--fail-unreported', () {
+    void write(String path, String text) {
+      File('${temp.path}/$path')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(text);
+    }
+
+    test('exit code 1 for a file that is not in the report', () {
+      write('lib/a.dart', 'void a() {}\n');
+      write('lib/screen.dart', 'void screen() {}\n');
+      final arguments = ['--min', '1', '--source', '${temp.path}/lib'];
+      final path = report(half);
+
+      expect(run([...arguments, path]).exitCode, 0);
+
+      final result = run([...arguments, '--fail-unreported', path]);
+      expect(result.exitCode, 1);
+      expect(result.stdout, contains('Passed: 50.0 % of 2 lines'));
+      expect(result.stdout, contains('Failed, not in the report: 1 file of'));
+    });
+
+    test('exit code 0 when only a file of exports is missing', () {
+      write('lib/a.dart', 'void a() {}\n');
+      write('lib/models.dart', "export 'a.dart';\n");
+
+      final result = run([
+        '--fail-unreported', '--min', '1', //
+        '--source', '${temp.path}/lib', report(half),
+      ]);
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, contains('Passed: every file of'));
+    });
+
+    test('an excluded file does not fail it', () {
+      write('lib/a.dart', 'void a() {}\n');
+      write('lib/api.dart', 'abstract interface class Api {}\n');
+      final arguments = [
+        '--min', '1', '--source', '${temp.path}/lib', '--fail-unreported', //
+      ];
+      final path = report(half);
+
+      expect(run([...arguments, path]).exitCode, 1);
+      expect(run([...arguments, '--exclude', '**/api.dart', path]).exitCode, 0);
+    });
+
+    test('exit code 2 without --source', () {
+      final result = run(['--min', '1', '--fail-unreported', report(half)]);
+
+      expect(result.exitCode, 2);
+      expect(result.stderr, contains('--fail-unreported needs --source'));
+    });
+  });
+
   test('--min rejects NaN', () {
     final result = run(['--min', 'NaN', report(half)]);
 
