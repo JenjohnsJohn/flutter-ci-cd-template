@@ -44,6 +44,28 @@ void main() {
     );
   });
 
+  test('exit code 1 for a plural on a placeholder of type String', () {
+    write(
+      'app_en.arb',
+      '{"seats": "{count, plural, one{One seat} other{{count} seats}}", '
+          '"@seats": {"placeholders": {"count": {"type": "String"}}}}',
+    );
+    write('app_de.arb', '{"seats": "{count, plural, other{{count} Plätze}}"}');
+
+    final result = run([temp.path]);
+
+    expect(result.exitCode, 1);
+    expect(result.stdout, contains('Failed: 1 problem.'));
+    expect(
+      result.stdout,
+      contains(
+        '- "seats" in ${temp.path}/app_en.arb has a plural on {count}, and '
+        '"@seats" in ${temp.path}/app_en.arb gives {count} the type '
+        '`String`.',
+      ),
+    );
+  });
+
   test('exit code 1 for a copied file that kept its @@locale', () {
     write('app_en.arb', '{"@@locale": "en", "greeting": "Hello"}');
     write('app_de.arb', '{"@@locale": "de", "greeting": "Hallo"}');

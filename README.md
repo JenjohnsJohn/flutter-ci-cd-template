@@ -436,7 +436,7 @@ Listed, and not counted as problems:
 - "welcome" in lib/l10n/app_fr.arb does not use {name}.
 ```
 
-Six things fail the check:
+Seven things fail the check:
 
 - A message of the template that a translation does not have. An empty text counts as not there. With `--allow-untranslated` it is listed and does not fail, for a team that merges the English text first and gets the translations later.
 - A message in a translation that the template does not have, usually what is left of a key that was renamed.
@@ -444,9 +444,12 @@ Six things fail the check:
 - A message whose braces do not add up, such as `Hello {name`.
 - A plural or a select without the case `other`, in the template or in a translation: `{count, plural, one{One seat}}` has no text for 2. The message syntax asks for `other` in every plural, select and selectordinal, also in a select that names every value in use today.
 - An `@@locale` that the name of its file does not end with, and two files of one locale. `app_fr.arb` that starts as a copy of `app_de.arb` often keeps `"@@locale": "de"`. `flutter gen-l10n` stops for both as well; this check says it before the dependencies are installed and names the file in the summary. Letters are compared without their case, `pt-BR` is not `pt_BR`, and a name without an underscore (`german.arb`) says nothing about a locale, so its entry is taken as it is. A file without the entry is not judged.
+- A placeholder whose `type` in the `@key` entry does not fit what a message does with it. A plural needs `num` or `int`, so `double` does not pass; a select needs `String`; a date or a time such as `{day, date, ::yMd}` needs `DateTime`. A placeholder that is used in two of these ways fails as well, in one file or in two. `flutter gen-l10n` stops for each of them with one sentence that names neither the message nor the file, and this check names both. A placeholder without a type passes, because `flutter gen-l10n` then takes the type that fits. A translation that describes the placeholder in its own `@key` entry is judged by that entry, every other file by the entry of the template.
 
 ```
 - "seatsLeft" in lib/l10n/app_de.arb has a plural on {count} without the case `other`, the text for every value that the other cases do not name.
+- "seatsLeft" in lib/l10n/app_en.arb has a plural on {count}, and "@seatsLeft" in lib/l10n/app_en.arb gives {count} the type `String`. flutter gen-l10n stops for a plural on anything but `num` or `int`.
+- {count} of "seatsLeft" is used in a plural (lib/l10n/app_en.arb) and in a select (lib/l10n/app_fr.arb). flutter gen-l10n stops for a placeholder with more than one of these uses.
 ```
 
 Four things are listed and do not fail it:
@@ -487,7 +490,7 @@ jobs:
 
 With both, the directory of the input is used and the rest comes from the file. The step reads the `.arb` files and `l10n.yaml` and nothing else, so it runs before the dependencies are installed. This repository does it for the two files in `example/lib/l10n`, found through `example/l10n.yaml`. The example app does not generate its localisations from them: the files are there so that the step runs on real files in every pull request.
 
-What the tool does not check: that a plural has the cases its language needs beyond `other` (`few` and `many` in Polish, for example), that the text between the braces of a date or a number is a format that exists, and what stands inside an `@` entry beyond the names of its placeholders, such as the type of a placeholder.
+What the tool does not check: that a plural has the cases its language needs beyond `other` (`few` and `many` in Polish, for example), that the text between the braces of a date or a number is a format that exists, and what stands inside an `@` entry beyond the names of its placeholders and their `type` where a plural, a select, a date or a time uses them: the `format` of a number or a date, for example, or a `type` that is not the name of a Dart type. A `selectordinal` is not compared with a type, because `flutter gen-l10n` does not read one.
 
 ## Decisions
 
@@ -519,6 +522,7 @@ What the tool does not check: that a plural has the cases its language needs bey
 - **The report of the define files never shows a value.** The summary page of a run is read by more people than the file, and the table is useful without the values.
 - **The translations are compared with the template, not with each other.** The generated code is made from the template file, so that file says which messages exist. A key that only a translation has is a leftover, and it is reported as one.
 - **`@@locale` is compared with the name of the file by its letters, without a list of languages.** `flutter gen-l10n` looks for the first part of the name that is a known language; the tool has no such list and asks only whether the name ends with the entry. That passes a few files the build would stop for (`"@@locale": "BR"` in `app_pt_BR.arb`) and is meant to fail none the build accepts.
+- **The type of a placeholder is judged only where the build would stop.** `num` or `int` for a plural, `String` for a select and `DateTime` for a date or a time are what the code of `flutter gen-l10n` asks for (read in Flutter 3.50.3), and the tool repeats exactly that. It has no opinion on the type of a placeholder that is only shown.
 - **A missing translation fails the check unless the caller says otherwise.** The build does not fail for it, so without the check the first person to see the English sentence in the German app is a user. A team that translates after merging turns that one part off and still gets the list.
 - **A placeholder that is left out is listed, not failed.** Some sentences do not need the name in every language. A placeholder the template does not have is always wrong, and that one fails.
 - **A plural without `other` fails, and the other cases are not judged.** `other` is the one case every language has, so its absence is a mistake in any file. Which of `one`, `few` and `many` a language needs is a table per language, and this tool does not carry one.

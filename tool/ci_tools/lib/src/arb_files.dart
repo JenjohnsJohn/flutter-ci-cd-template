@@ -8,11 +8,13 @@ class ArbFile {
     List<String> problems = const [],
     List<String> withoutMessage = const [],
     Map<String, Set<String>> described = const {},
+    Map<String, Map<String, String>> types = const {},
     this.locale,
   }) : messages = Map.unmodifiable(messages),
        problems = List.unmodifiable(problems),
        withoutMessage = List.unmodifiable(withoutMessage),
-       described = Map.unmodifiable(described);
+       described = Map.unmodifiable(described),
+       types = Map.unmodifiable(types);
 
   final String path;
 
@@ -33,6 +35,11 @@ class ArbFile {
   /// without such an entry, or with one that describes no placeholder, is
   /// not in the map.
   final Map<String, Set<String>> described;
+
+  /// The `type` that the `@key` entry of a message gives a placeholder, by
+  /// the key of the message and the name of the placeholder. Only types
+  /// that are a text are in the map.
+  final Map<String, Map<String, String>> types;
 
   /// The text of the `@@locale` entry, or null when the file has none or
   /// has one that is not a text with something in it.
@@ -64,6 +71,7 @@ ArbFile parseArbFile(String contents, {required String path}) {
   final problems = <String>[];
   final withoutMessage = <String>[];
   final described = <String, Set<String>>{};
+  final types = <String, Map<String, String>>{};
   String? locale;
   for (final MapEntry(:key, :value) in json.entries) {
     if (key.startsWith('@')) {
@@ -84,6 +92,12 @@ ArbFile parseArbFile(String contents, {required String path}) {
         final placeholders = value['placeholders'];
         if (placeholders is Map<String, Object?> && placeholders.isNotEmpty) {
           described[key.substring(1)] = placeholders.keys.toSet();
+          final ofMessage = {
+            for (final MapEntry(key: name, value: about)
+                in placeholders.entries)
+              if (about case {'type': final String type}) name: type,
+          };
+          if (ofMessage.isNotEmpty) types[key.substring(1)] = ofMessage;
         }
       }
       continue;
@@ -100,18 +114,23 @@ ArbFile parseArbFile(String contents, {required String path}) {
     problems: problems,
     withoutMessage: withoutMessage,
     described: described,
+    types: types,
     locale: locale,
   );
 }
 
 /// The placeholders of one message, or why it could not be read.
 class MessagePlaceholders {
-  const MessagePlaceholders(this.names, {this.withoutOther = const {}})
-    : error = null;
+  const MessagePlaceholders(
+    this.names, {
+    this.withoutOther = const {},
+    this.uses = const {},
+  }) : error = null;
 
   const MessagePlaceholders.unreadable(String this.error)
     : names = const {},
-      withoutOther = const {};
+      withoutOther = const {},
+      uses = const {};
 
   /// The names between braces: `name` of `{name}` and `count` of
   /// `{count, plural, ...}`, also those inside the cases of a plural or a
@@ -123,6 +142,13 @@ class MessagePlaceholders {
   /// ICU message syntax asks for `other` in every one of them, also in a
   /// select that names every value in use today.
   final Map<String, String> withoutOther;
+
+  /// What the message does with a placeholder beyond showing it, by its
+  /// name: `plural`, `select` or `date`, which stands for `{day, date, ...}`
+  /// and `{day, time, ...}`. `flutter gen-l10n` asks for a type that fits
+  /// each of them. A `selectordinal` is not in the map, because
+  /// `flutter gen-l10n` does not read one.
+  final Map<String, Set<String>> uses;
 
   /// What is wrong with the braces of the message, or null.
   final String? error;
@@ -144,7 +170,11 @@ MessagePlaceholders readPlaceholders(
   } on FormatException catch (error) {
     return MessagePlaceholders.unreadable(error.message);
   }
-  return MessagePlaceholders(reader.names, withoutOther: reader.withoutOther);
+  return MessagePlaceholders(
+    reader.names,
+    withoutOther: reader.withoutOther,
+    uses: reader.uses,
+  );
 }
 
 class _Reader {
@@ -154,6 +184,7 @@ class _Reader {
   final bool useEscaping;
   final names = <String>{};
   final withoutOther = <String, String>{};
+  final uses = <String, Set<String>>{};
   var _at = 0;
 
   static final _name = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
@@ -221,6 +252,12 @@ class _Reader {
     // After the name: the type, and for a plural or a select its cases.
     _at++;
     final type = _upTo(',{}').trim();
+    final use = switch (type) {
+      'plural' || 'select' => type,
+      'date' || 'time' => 'date',
+      _ => null,
+    };
+    if (use != null) uses.putIfAbsent(name, () => {}).add(use);
     final cases = _withCases.contains(type) ? <String>{} : null;
     while (true) {
       // What stands before the { of a case: `, one`, ` =0`, ` other`, and
@@ -357,6 +394,10 @@ class ArbResult {
 /// - a plural or a select without the case `other`, in any file.
 /// - an `@@locale` that the name of its file does not end with, and two
 ///   files of the same locale. `flutter gen-l10n` stops for both.
+/// - a placeholder whose `type` in the `@key` entry does not fit its use:
+///   a plural needs `num` or `int`, a select `String`, a date or a time
+///   `DateTime`. And a placeholder with two of those uses. `flutter
+///   gen-l10n` stops for these too.
 ///
 /// Notes: a translation that leaves out a placeholder of the template, which
 /// can be what the translator meant, an `@key` entry whose message is not
@@ -458,6 +499,8 @@ ArbResult checkArbFiles(
     );
   }
 
+  problems.addAll(_types(template, translations, useEscaping: useEscaping));
+
   return ArbResult(
     template: ArbFileCount(
       path: template.path,
@@ -519,6 +562,111 @@ List<String> _localesInName(String path) {
     if (at + 1 < name.length) found.add(name.substring(at + 1));
   }
   return found;
+}
+
+/// One placeholder as `flutter gen-l10n` keeps it: the one of the template,
+/// shared by every file that says nothing about it, or the one a
+/// translation describes in its own `@key` entry.
+class _Kept {
+  _Kept(this.name, this.type, this.describedIn);
+
+  final String name;
+
+  /// The `type` of the entry, or null when no entry gives one.
+  final String? type;
+
+  /// The file whose entry gives the type.
+  final String? describedIn;
+
+  /// `plural`, `select` and `date`, each with the first file that has it.
+  final uses = <String, String>{};
+}
+
+const _fits = {
+  'plural': {'num', 'int'},
+  'select': {'String'},
+  'date': {'DateTime'},
+};
+
+const _asRead = {
+  'plural': 'has a plural on',
+  'select': 'has a select on',
+  'date': 'formats a date or a time with',
+};
+
+const _needs = {
+  'plural': 'a plural on anything but `num` or `int`',
+  'select': 'a select on anything but `String`',
+  'date': 'a date or a time on anything but `DateTime`',
+};
+
+/// The problems with the types of placeholders: a `type` in an `@key`
+/// entry that does not fit what a message does with the placeholder, and a
+/// placeholder that is used in two ways. Messages of the template only,
+/// in its order; a translation counts where it has a text for one.
+///
+/// A translation that describes a placeholder in its own entry is judged
+/// by that entry, any other by the entry of the template, which is how
+/// `flutter gen-l10n` picks the placeholder.
+List<String> _types(
+  ArbFile template,
+  List<ArbFile> translations, {
+  required bool useEscaping,
+}) {
+  final problems = <String>[];
+  for (final key in template.messages.keys) {
+    final shared = <String, _Kept>{};
+    final own = <_Kept>[];
+    for (final file in [template, ...translations]) {
+      final text = file.messages[key] ?? '';
+      if (text.isEmpty) continue;
+      final read = readPlaceholders(text, useEscaping: useEscaping);
+      final ownHere = <String, _Kept>{};
+      for (final MapEntry(key: name, value: uses) in read.uses.entries) {
+        final _Kept kept;
+        if (file != template && (file.described[key] ?? {}).contains(name)) {
+          kept = ownHere.putIfAbsent(name, () {
+            final made = _Kept(name, file.types[key]?[name], file.path);
+            own.add(made);
+            return made;
+          });
+        } else {
+          kept = shared.putIfAbsent(
+            name,
+            () => _Kept(name, template.types[key]?[name], template.path),
+          );
+        }
+        for (final use in uses) {
+          kept.uses.putIfAbsent(use, () => file.path);
+        }
+      }
+    }
+    for (final kept in [...shared.values, ...own]) {
+      final name = kept.name;
+      if (kept.uses.length > 1) {
+        final ways = [
+          for (final MapEntry(key: use, value: path) in kept.uses.entries)
+            'a ${use == 'date' ? 'date or a time' : use} ($path)',
+        ];
+        problems.add(
+          '{$name} of "$key" is used in ${ways.join(' and in ')}. flutter '
+          'gen-l10n stops for a placeholder with more than one of these '
+          'uses.',
+        );
+        continue;
+      }
+      final type = kept.type;
+      if (type == null) continue;
+      final MapEntry(key: use, value: path) = kept.uses.entries.single;
+      if (_fits[use]!.contains(type)) continue;
+      problems.add(
+        '"$key" in $path ${_asRead[use]} {$name}, and "@$key" in '
+        '${kept.describedIn} gives {$name} the type `$type`. flutter '
+        'gen-l10n stops for ${_needs[use]}.',
+      );
+    }
+  }
+  return problems;
 }
 
 /// One problem for every plural or select of the message without `other`.
