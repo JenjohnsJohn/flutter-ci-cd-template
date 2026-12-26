@@ -62,6 +62,16 @@ jobs:
       # they are and which one is the template is read from example/l10n.yaml.
       arb-l10n-yaml: l10n.yaml
 
+  # The same app with nothing but the list: no minimum, so the coverage step
+  # runs without --min and its summary has the numbers without a verdict.
+  # That path is not taken by the job above.
+  example-list-only:
+    name: Example app (coverage list only)
+    uses: ./.github/workflows/flutter-checks.yml
+    with:
+      working-directory: example
+      coverage-source: lib
+
   # Every pull request answers the question "could this commit be released?":
   # the pubspec version of the example needs its section in the changelog.
   release-dry-run:
