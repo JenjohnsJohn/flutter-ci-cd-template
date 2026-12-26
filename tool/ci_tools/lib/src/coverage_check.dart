@@ -4,7 +4,7 @@ import 'lcov.dart';
 /// The outcome of comparing a coverage report with a minimum.
 class CoverageResult {
   CoverageResult({
-    required this.minimum,
+    this.minimum,
     this.fileMinimum,
     required List<FileCoverage> files,
     required this.excluded,
@@ -24,8 +24,9 @@ class CoverageResult {
     return byPercent != 0 ? byPercent : a.path.compareTo(b.path);
   }
 
-  /// Lowest percentage of all counted lines together that passes.
-  final double minimum;
+  /// Lowest percentage of all counted lines together that passes, or null
+  /// when the total is not judged.
+  final double? minimum;
 
   /// Lowest percentage a single counted file may have, or null when files
   /// are not judged one by one.
@@ -65,11 +66,15 @@ class CoverageResult {
   /// Line coverage of all counted files in percent; 100 when nothing counts.
   double get percent => found == 0 ? 100 : hit * 100 / found;
 
-  /// Whether all counted lines together reach [minimum].
+  /// Whether all counted lines together reach [minimum]. True when there is
+  /// no minimum for the total.
   ///
   /// The comparison uses the line counts, not a rounded percentage: 79.96 %
   /// is shown as "80.0 %" but does not pass a minimum of 80.
-  bool get totalPassed => hit * 100 >= minimum * found;
+  bool get totalPassed {
+    final minimum = this.minimum;
+    return minimum == null || hit * 100 >= minimum * found;
+  }
 
   /// The files that are below [fileMinimum], least covered first. Empty
   /// when there is no minimum for a single file.
@@ -99,17 +104,21 @@ class CoverageResult {
   /// that have lines which never ran, at most [maxFiles] of them, and the
   /// list of [unreported] files, cut the same way.
   ///
+  /// Without a [minimum] the first line has the numbers and no verdict:
+  /// nothing was asked of the total, so it neither passed nor failed.
+  ///
   /// The table is sorted least covered first, so the files below the
   /// minimum for a single file are its first rows.
   String toMarkdown({int maxFiles = 10}) {
+    final minimum = this.minimum;
+    final total = minimum == null
+        ? '${_format(percent)} % of $found lines ran.'
+        : '${totalPassed ? 'Passed' : 'Failed'}: ${_format(percent)} % of '
+              '$found lines ran (minimum ${_format(minimum)} %).';
     final out = StringBuffer()
       ..writeln('### Coverage')
       ..writeln()
-      ..writeln(
-        '${totalPassed ? 'Passed' : 'Failed'}: ${_format(percent)} % of '
-        '$found lines ran (minimum ${_format(minimum)} %). '
-        '${files.length} files counted, $excluded excluded.',
-      );
+      ..writeln('$total ${files.length} files counted, $excluded excluded.');
 
     if (fileMinimum case final fileMinimum?) {
       final below = belowFileMinimum.length;
@@ -200,7 +209,8 @@ class CoverageResult {
 }
 
 /// Compares the [files] of a report with [minimum] percent, leaving out every
-/// file whose path matches one of [exclude].
+/// file whose path matches one of [exclude]. Without [minimum] the total is
+/// counted and not judged.
 ///
 /// With [fileMinimum], every counted file has to reach that percentage by
 /// itself as well.
@@ -213,7 +223,7 @@ class CoverageResult {
 /// the gate; that needs [sourceFiles].
 CoverageResult checkCoverage(
   List<FileCoverage> files, {
-  required double minimum,
+  double? minimum,
   double? fileMinimum,
   List<Glob> exclude = const [],
   Iterable<String>? sourceFiles,
@@ -221,7 +231,7 @@ CoverageResult checkCoverage(
   List<String> sources = const [],
   bool failUnreported = false,
 }) {
-  if (minimum < 0 || minimum > 100) {
+  if (minimum != null && (minimum < 0 || minimum > 100)) {
     throw ArgumentError.value(minimum, 'minimum', 'must be between 0 and 100');
   }
   if (fileMinimum != null && (fileMinimum < 0 || fileMinimum > 100)) {

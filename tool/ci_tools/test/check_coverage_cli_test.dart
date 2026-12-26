@@ -93,7 +93,6 @@ void main() {
       expect(run(['--min', '1', '--min-file', '-1', path]).exitCode, 2);
       expect(run(['--min', '1', '--min-file', '101', path]).exitCode, 2);
       expect(run(['--min', '1', path, '--min-file']).exitCode, 2);
-      expect(run(['--min-file', '50', path]).exitCode, 2, reason: '--min');
 
       final result = run(['--min', '1', '--min-file', 'NaN', path]);
       expect(result.exitCode, 2);
@@ -382,7 +381,7 @@ void main() {
   test('exit code 2 for wrong arguments or a missing report', () {
     final path = report(half);
 
-    expect(run([path]).exitCode, 2, reason: '--min is required');
+    expect(run([path]).exitCode, 2, reason: 'nothing to check');
     expect(run(['--min', 'x', path]).exitCode, 2);
     expect(run(['--min', '101', path]).exitCode, 2);
     expect(run(['--min']).exitCode, 2);

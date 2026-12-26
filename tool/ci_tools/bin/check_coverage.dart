@@ -5,12 +5,15 @@ import 'package:ci_tools/coverage.dart';
 const _usage = '''
 Fails when the line coverage of an lcov report is below a minimum.
 
-Usage: dart run bin/check_coverage.dart --min <percent> [--min-file <percent>]
+Usage: dart run bin/check_coverage.dart [--min <percent>] [--min-file <percent>]
                                         [--exclude <glob>]... [--source <dir>]...
                                         [--fail-unreported] [report]
 
+At least one of --min, --min-file and --source is needed.
+
   --min <percent>       Lowest line coverage of all files together that
-                        passes, 0 to 100.
+                        passes, 0 to 100. Without it, the total is shown
+                        and not judged.
   --min-file <percent>  Lowest line coverage a single file may have, 0 to
                         100. Without it, files are not judged one by one.
   --exclude <glob>      Files that do not count, for example "**/*.g.dart".
@@ -73,7 +76,9 @@ Future<void> main(List<String> arguments) async {
       reportPath = argument;
     }
   }
-  if (minimum == null) _fail('--min is required');
+  if (minimum == null && fileMinimum == null && sources.isEmpty) {
+    _fail('nothing to check: give --min, --min-file or --source');
+  }
   if (failUnreported && sources.isEmpty) {
     _fail('--fail-unreported needs --source');
   }
