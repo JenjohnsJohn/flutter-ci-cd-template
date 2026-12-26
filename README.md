@@ -558,6 +558,10 @@ dart run ../tool/ci_tools/bin/check_arb.dart lib/l10n
 
 Two issue forms ask for what is needed to look into a report: one for [a check with a wrong result](https://github.com/JenjohnsJohn/flutter-ci-cd-template/issues/new?template=wrong_result.yml), one for [a workflow that does not run as described](https://github.com/JenjohnsJohn/flutter-ci-cd-template/issues/new?template=workflow_problem.yml). An input that can run a command, a permission that is too wide or a value that shows up in a log is a security problem: [SECURITY.md](SECURITY.md) says what counts and how to report it.
 
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says what fits and what does not, how to run the checks, and what a change to a tool or to a workflow should come with. A new check or a new input starts with an issue.
+
 ## Licence
 
 [MIT](LICENSE)
