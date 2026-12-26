@@ -51,7 +51,7 @@ jobs:
 | `flutter-version` | the version in the file | Wins over the file. For one job that needs another version. |
 | `flutter-version-file` | `.flutter-version` | File with the version as its one line. Without the input and without the file, the latest of the channel is installed. |
 | `flutter-channel` | `stable` | |
-| `min-coverage` | `0` (off) | Lowest line coverage in percent of all files together that passes. |
+| `min-coverage` | `0` (off) | Lowest line coverage in percent of all files together that passes. At `0` the total is shown and not judged. |
 | `min-file-coverage` | `0` (off) | Lowest line coverage in percent a single file may have. See [The coverage gate](#the-coverage-gate). |
 | `coverage-exclude` | generated code | Globs of files that do not count, separated by spaces. |
 | `coverage-source` | empty (off) | Directories with the code that should be tested, usually `lib`, separated by spaces. Their Dart files that are not in the coverage report are listed. See [The coverage gate](#the-coverage-gate). |
@@ -168,6 +168,14 @@ dart run tool/ci_tools/bin/check_coverage.dart --min 80 --source lib --fail-unre
 Paths are compared from their end, so `--source example/lib` finds `lib/main.dart` of a report that was written inside `example`. A pattern of `--exclude` is tried on a missing file twice, on the path below `--source` and on the path the report would have for it, so `--exclude 'lib/gen/**'` leaves out `example/lib/gen/api.dart` as well. How the report names a file is learnt from the files both sides have; a report with none of them teaches nothing, and only the path below `--source` is tried.
 
 In the workflow the inputs are `coverage-source`, relative to the working directory, which turns the step on without a minimum as well, and `coverage-fail-unreported`.
+
+`--min` can be left out when `--min-file` or `--source` is there. The total is then shown and not judged, and its line has no verdict:
+
+```
+83.3 % of 6 lines ran. 2 files counted, 0 excluded.
+```
+
+In the workflow that is a job with `min-coverage` at `0`: the step runs without `--min`. `--min 0` written out is still a minimum and keeps its "Passed". With none of `--min`, `--min-file` and `--source` there is nothing to check, and the tool stops with exit code `2`.
 
 ## The release check
 
@@ -501,6 +509,7 @@ What the tool does not check: that a plural has the cases its language needs bey
 - **Lines are counted from the `DA` records.** A source file appears in the report once per test file that loaded it, with its own `LF`/`LH` totals. Adding those up counts lines twice, so the tool merges the records per file first.
 - **No rounding in the verdict.** 79.96 % is printed as "80.0 %" and still fails a minimum of 80, because the comparison uses the line counts.
 - **Two minimums, two verdicts.** With `--min-file` the report says "Passed" or "Failed" once for the total and once for the single files. One word for both would send the reader to the wrong number.
+- **No verdict for a number nobody asked about.** A job that only lists the files without a test, or only sets a minimum for single files, has no minimum for the total. Its summary used to start with "Passed:" and end with "(minimum 0.0 %)", whatever the percentage was, and a "Passed" next to a low number reads as approval. Without `--min` the line is the numbers alone.
 - **A file that is not in the report is listed, and fails only when asked to.** It may be untested, or it may hold nothing that can run, and an lcov report does not say which. A gate that fails for a file of exports gets switched off, and then it no longer finds the screen without a test. So files of only directives are recognised and left out, the rest is a list to read, and `--fail-unreported` is for the project that has emptied it.
 - **Files of only directives are recognised by reading the text, without a parser.** The tool has no dependencies at run time, and the analyzer package would be its largest by far. The reader strips comments, takes the strings out and accepts a file only when every statement is a directive it knows; anything else counts as code. When in doubt it leaves a harmless file in the list rather than take a file with code out of it.
 - **Generated code is excluded by default** (`*.g.dart`, `*.freezed.dart`, generated localisations). It is not written by hand and should not move the number in either direction.
