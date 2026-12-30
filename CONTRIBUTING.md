@@ -89,6 +89,10 @@ as dry runs, so a change to a reusable workflow is tried on the example before i
 - **A list or a path the step reads gets a `spaces` line there too**, so a value of only spaces
   fails the call instead of turning a step on with nothing to read. The test file has the list of
   these inputs and fails when the step reads one that has no such line.
+- **A step whose script decides something gets a test that runs the script.** "Find the Flutter
+  version" has `tool/ci_tools/test/workflow_flutter_version_test.dart`: the script is taken out
+  of the workflow file and run with bash in a temporary folder that stands for the repository.
+  A step that only calls a tool is tested through the tool.
 - **Actions are named by their major version tag**, as the ones in use are. SECURITY.md says why
   that is the choice here and what a stricter repository does instead.
 
