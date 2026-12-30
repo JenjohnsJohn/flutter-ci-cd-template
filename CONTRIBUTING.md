@@ -58,7 +58,7 @@ as dry runs, so a change to a reusable workflow is tried on the example before i
 
 - **The work is in `lib/src`, the command in `bin`.** A file in `bin` reads the arguments and the
   files, calls the library and prints. What decides pass or fail is a function that takes text
-  and gives back a result, so its tests need no files and no process.
+  and gives back a result, so most of its tests need no files and no process.
 - **Every change in behaviour comes with a test that fails without it.** For a reader (lcov,
   `.env`, `.arb`, `l10n.yaml`, the Dart scanner) the useful tests are the odd inputs: an empty
   file, a line without an end, the same key twice, a comment inside a string.
@@ -82,6 +82,10 @@ as dry runs, so a change to a reusable workflow is tried on the example before i
 - **Try it in `ci.yml`.** A new input is set in the `example` job where that is possible, so the
   path through the workflow runs in every pull request. If the example needs a file for it, add
   the file.
+- **An input that needs another one gets a line in "Check the inputs".** That first step of
+  `flutter-checks.yml` fails a call that sets it alone. The script of the step is taken out of
+  the workflow file and run with bash by `tool/ci_tools/test/workflow_inputs_test.dart`, so the
+  line gets a test there as well.
 - **Actions are named by their major version tag**, as the ones in use are. SECURITY.md says why
   that is the choice here and what a stricter repository does instead.
 
