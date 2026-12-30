@@ -10,7 +10,8 @@
 #
 # The Flutter version is the one line of `.flutter-version` in the root of
 # the repository. The `flutter-version` input wins over the file. With
-# neither, the latest of the channel is installed.
+# neither, the latest of the channel is installed. A file with another name,
+# given as `flutter-version-file`, has to be there.
 name: Flutter checks
 
 on:
@@ -25,7 +26,7 @@ on:
         type: string
         default: ''
       flutter-version-file:
-        description: File in the repository with the Flutter version as its one line. Without the input and without this file, the latest of the channel is installed.
+        description: File with the Flutter version as its one line, counted from the root of the repository. Without the input and without .flutter-version, the latest of the channel is installed. A file with another name that is not there fails the job.
         type: string
         default: .flutter-version
       flutter-channel:
@@ -176,6 +177,11 @@ jobs:
       # The input wins. Without it the version is the one line of the file,
       # and without the file it is the latest of the channel. The text of the
       # file is checked before it is used and is never printed unchecked.
+      #
+      # That last case is for the default name only. A caller who names
+      # another file means that file: when it is missing, the name is wrong
+      # or counted from the working directory, and installing the latest
+      # would leave the job green on a version nobody pinned.
       - name: Find the Flutter version
         id: flutter
         env:
@@ -200,9 +206,12 @@ jobs:
               exit 1
             fi
             echo "Flutter $version, from $VERSION_FILE."
+          elif [ -n "$VERSION_FILE" ] && [ "$VERSION_FILE" != .flutter-version ]; then
+            echo "::error::flutter-version-file names $VERSION_FILE, and the repository has no such file. The path is counted from the root of the repository, not from working-directory."
+            exit 1
           else
             version=
-            echo "No flutter-version input and no $VERSION_FILE: the latest of the channel."
+            echo "No flutter-version input and no ${VERSION_FILE:-version file}: the latest of the channel."
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
