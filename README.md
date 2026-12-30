@@ -49,7 +49,7 @@ jobs:
 | --- | --- | --- |
 | `working-directory` | `.` | Directory of the `pubspec.yaml` to check (for a monorepo, call the workflow once per package). |
 | `flutter-version` | the version in the file | Wins over the file. For one job that needs another version. |
-| `flutter-version-file` | `.flutter-version` | File with the version as its one line. Without the input and without the file, the latest of the channel is installed. |
+| `flutter-version-file` | `.flutter-version` | File with the version as its one line, counted from the root of the repository. Without the input and without `.flutter-version`, the latest of the channel is installed. A file with another name has to be there. |
 | `flutter-channel` | `stable` | |
 | `min-coverage` | `0` (off) | Lowest line coverage in percent of all files together that passes. At `0` the total is shown and not judged. |
 | `min-file-coverage` | `0` (off) | Lowest line coverage in percent a single file may have. See [The coverage gate](#the-coverage-gate). |
@@ -110,6 +110,14 @@ Each workflow looks for the version in this order:
 3. With neither: `flutter-checks.yml` installs the latest of the channel, as it did before the file existed, and `flutter-version.yml` fails, because it has nothing to compare.
 
 A workflow that already passes `flutter-version` keeps working and does not need the file.
+
+The latest of the channel is the answer for a repository without `.flutter-version` only. A call that sets `flutter-version-file` to another name means that file, and `flutter-checks.yml` fails when it is not there:
+
+```
+flutter-version-file names flutter.txt, and the repository has no such file. The path is counted from the root of the repository, not from working-directory.
+```
+
+The path starts at the root of the repository, also in a call with `working-directory: app`: a file that lies next to the app's `pubspec.yaml` is named `app/flutter.txt`. With an empty `flutter-version-file` the checks read no file at all.
 
 ## The coverage gate
 
@@ -547,6 +555,7 @@ What the tool does not check: that a plural has the cases its language needs bey
 - **The newest stable is the one the list names, not the highest number.** Flutter's list marks the current stable by its commit hash. A fix for the previous stable can be published after a new stable, so sorting by date would be wrong, and the highest version is only the fallback.
 - **A closed issue is an answer.** The search for an existing issue includes closed ones. Whoever closes "Flutter 3.50.3 is out" without changing the pin has decided to skip that release, and the workflow does not open it again a week later. The next release has a new title.
 - **The pinned version is a file, not an input repeated in every caller.** Two lines that have to change together are changed apart sooner or later, and then the checks run on one version while the weekly check watches another. The input stays as an override, so a workflow that passes it keeps working.
+- **A version file that was named has to exist.** Without `.flutter-version` the checks install the latest of the channel, so a repository can use the workflow before it pins anything. A call with `flutter-version-file: tooling/flutter.txt` has pinned something, and when that file was missing (a typing mistake, or a path counted from `working-directory`) the job installed the latest all the same and was green on a version nobody chose. It fails now. The default name is the one exception because the workflow cannot tell `.flutter-version` written by the caller from the default. The script of the step is run by `tool/ci_tools/test/workflow_flutter_version_test.dart`.
 - **A `v` in the version file is an error, not something to strip.** The line is handed to the action that installs Flutter as it is. The tool and the workflow accept the same text, and the message shows the version without the `v`.
 - **A newer Flutter does not fail a run.** Exit code `1` of the check is turned into an output, and only `2` stops the job. A red scheduled run would say "the check is broken", which is a different message from "there is something to update".
 - **The define files are compared with each other, without a schema file.** A list of expected keys would be a third place to keep up to date. The files of the other flavours already say what is expected.
