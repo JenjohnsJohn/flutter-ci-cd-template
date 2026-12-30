@@ -102,6 +102,54 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
+      # An input that needs another one does nothing without it. With
+      # define-source alone no step would compare anything and the job would
+      # be green; coverage-fail-unreported alone would fail, but only after
+      # the tests. Both are said here, before anything is installed.
+      - name: Check the inputs
+        env:
+          COVERAGE_SOURCE: ${{ inputs.coverage-source }}
+          COVERAGE_FAIL_UNREPORTED: ${{ inputs.coverage-fail-unreported }}
+          DEFINE_FILES: ${{ inputs.define-files }}
+          DEFINE_OPTIONAL: ${{ inputs.define-optional }}
+          DEFINE_SOURCE: ${{ inputs.define-source }}
+          ARB_DIRECTORY: ${{ inputs.arb-directory }}
+          ARB_L10N_YAML: ${{ inputs.arb-l10n-yaml }}
+          ARB_TEMPLATE: ${{ inputs.arb-template }}
+          ARB_ALLOW_UNTRANSLATED: ${{ inputs.arb-allow-untranslated }}
+          ARB_USE_ESCAPING: ${{ inputs.arb-use-escaping }}
+        run: |
+          problems=0
+          needs() {
+            echo "::error::$1 is set and $2 is not. Without it $1 has no effect: set $2 as well, or take $1 out."
+            problems=$((problems + 1))
+          }
+          if [ "$COVERAGE_FAIL_UNREPORTED" = true ] && [ -z "$COVERAGE_SOURCE" ]; then
+            needs coverage-fail-unreported coverage-source
+          fi
+          if [ -z "$DEFINE_FILES" ]; then
+            if [ -n "$DEFINE_SOURCE" ]; then
+              needs define-source define-files
+            fi
+            if [ -n "$DEFINE_OPTIONAL" ]; then
+              needs define-optional define-files
+            fi
+          fi
+          if [ -z "$ARB_DIRECTORY" ] && [ -z "$ARB_L10N_YAML" ]; then
+            if [ -n "$ARB_TEMPLATE" ]; then
+              needs arb-template "arb-directory or arb-l10n-yaml"
+            fi
+            if [ "$ARB_ALLOW_UNTRANSLATED" = true ]; then
+              needs arb-allow-untranslated "arb-directory or arb-l10n-yaml"
+            fi
+            if [ "$ARB_USE_ESCAPING" = true ]; then
+              needs arb-use-escaping "arb-directory or arb-l10n-yaml"
+            fi
+          fi
+          if [ "$problems" -gt 0 ]; then
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       # The input wins. Without it the version is the one line of the file,
