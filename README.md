@@ -67,6 +67,24 @@ jobs:
 | `ci-tools-directory` | `tool/ci_tools` | Where you copied the tool to. |
 | `timeout-minutes` | `15` | |
 
+An input that needs another one fails the job at its first step when the other is missing, before anything is installed: `coverage-fail-unreported` without `coverage-source`, `define-source` or `define-optional` without `define-files`, and `arb-template`, `arb-allow-untranslated` or `arb-use-escaping` without `arb-directory` or `arb-l10n-yaml`. The run names each of them in an annotation:
+
+```
+coverage-fail-unreported is set and coverage-source is not. Without it coverage-fail-unreported has no effect: set coverage-source as well, or take coverage-fail-unreported out.
+```
+
+A project without a minimum yet can start with the list of untested files alone:
+
+```yaml
+jobs:
+  checks:
+    uses: ./.github/workflows/flutter-checks.yml
+    with:
+      coverage-source: lib
+```
+
+The summary then shows the total without a verdict and the Dart files of `lib` that no test loaded (see [The coverage gate](#the-coverage-gate)).
+
 ## The pinned Flutter version
 
 Pin the version. An unpinned build turns red on the day a new Flutter comes out. The pin is one line in one file, `.flutter-version` in the root of the repository:
@@ -517,6 +535,7 @@ What the tool does not check: that a plural has the cases its language needs bey
 - **The release check runs first and reports everything at once.** A tag that does not match the pubspec should fail in seconds, before a build that takes twenty minutes, and one run should be enough to see all that has to be fixed.
 - **The release workflow asks for no permissions itself.** The caller grants `contents: write` for a real release and nothing beyond reading for a dry run, so the pull-request workflow keeps its read-only token.
 - **Inputs reach the scripts through `env:`.** A tag name is text somebody else chose; it is never pasted into a shell script.
+- **An input that would do nothing fails the job.** `define-source` without `define-files` used to skip the step, and the job was green with no key compared; the person who set it believed otherwise. The first step of `flutter-checks.yml` now stops such a call, which turns a call that was green red. That is the one place where a change may break a caller: the green was not telling the truth. The script of the step is run by `tool/ci_tools/test/workflow_inputs_test.dart`.
 - **The version check reads a file and does not download it.** The download is one `curl` line in the workflow. The tool stays without dependencies, its tests need no network, and a failed download is `curl`'s error, not a stack trace.
 - **The newest stable is the one the list names, not the highest number.** Flutter's list marks the current stable by its commit hash. A fix for the previous stable can be published after a new stable, so sorting by date would be wrong, and the highest version is only the fallback.
 - **A closed issue is an answer.** The search for an existing issue includes closed ones. Whoever closes "Flutter 3.50.3 is out" without changing the pin has decided to skip that release, and the workflow does not open it again a week later. The next release has a new title.
