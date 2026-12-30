@@ -73,6 +73,12 @@ An input that needs another one fails the job at its first step when the other i
 coverage-fail-unreported is set and coverage-source is not. Without it coverage-fail-unreported has no effect: set coverage-source as well, or take coverage-fail-unreported out.
 ```
 
+The same step fails for a list or a path that is set to nothing but spaces, tabs or line ends: `coverage-source`, `define-files`, `define-optional`, `define-source`, `arb-directory`, `arb-l10n-yaml` and `arb-template`. Such a value turns its step on and gives it nothing to read: `define-source: ' '` compared no code with the define files and the job was green, `coverage-source: ' '` next to a minimum listed no file. The annotation names the input once:
+
+```
+define-source is set to nothing but spaces. Give it a value, or take define-source out.
+```
+
 A project without a minimum yet can start with the list of untested files alone:
 
 ```yaml
@@ -536,6 +542,7 @@ What the tool does not check: that a plural has the cases its language needs bey
 - **The release workflow asks for no permissions itself.** The caller grants `contents: write` for a real release and nothing beyond reading for a dry run, so the pull-request workflow keeps its read-only token.
 - **Inputs reach the scripts through `env:`.** A tag name is text somebody else chose; it is never pasted into a shell script.
 - **An input that would do nothing fails the job.** `define-source` without `define-files` used to skip the step, and the job was green with no key compared; the person who set it believed otherwise. The first step of `flutter-checks.yml` now stops such a call, which turns a call that was green red. That is the one place where a change may break a caller: the green was not telling the truth. The script of the step is run by `tool/ci_tools/test/workflow_inputs_test.dart`.
+- **Only spaces is a mistake, not another way to write empty.** The step could have read `' '` as empty and gone on. It fails instead: someone wrote that input and expects it to do something, and a job that goes on without it is green for the wrong reason again. `coverage-exclude` is not looked at, because only spaces there excludes nothing, which is what an empty value says as well.
 - **The version check reads a file and does not download it.** The download is one `curl` line in the workflow. The tool stays without dependencies, its tests need no network, and a failed download is `curl`'s error, not a stack trace.
 - **The newest stable is the one the list names, not the highest number.** Flutter's list marks the current stable by its commit hash. A fix for the previous stable can be published after a new stable, so sorting by date would be wrong, and the highest version is only the fallback.
 - **A closed issue is an answer.** The search for an existing issue includes closed ones. Whoever closes "Flutter 3.50.3 is out" without changing the pin has decided to skip that release, and the workflow does not open it again a week later. The next release has a new title.

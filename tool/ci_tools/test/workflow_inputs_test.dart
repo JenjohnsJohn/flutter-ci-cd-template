@@ -34,6 +34,10 @@ void main() {
       '::error::$input is set and $other is not. Without it $input has no '
       'effect: set $other as well, or take $input out.';
 
+  String spaces(String input) =>
+      '::error::$input is set to nothing but spaces. Give it a value, or '
+      'take $input out.';
+
   group('Check the inputs', () {
     test('the step is in the workflow, before the checkout', () {
       final lines = file.readAsLinesSync();
@@ -171,6 +175,105 @@ void main() {
         needs('arb-allow-untranslated', arb),
         needs('arb-use-escaping', arb),
       ]);
+    });
+
+    // The text inputs of the step, by the name of their variable.
+    const texts = {
+      'COVERAGE_SOURCE': 'coverage-source',
+      'DEFINE_FILES': 'define-files',
+      'DEFINE_OPTIONAL': 'define-optional',
+      'DEFINE_SOURCE': 'define-source',
+      'ARB_DIRECTORY': 'arb-directory',
+      'ARB_L10N_YAML': 'arb-l10n-yaml',
+      'ARB_TEMPLATE': 'arb-template',
+    };
+
+    test('the step has a line for every text input it reads', () {
+      final booleans = defaults.keys.where((name) => defaults[name] != '');
+
+      expect({...texts.keys, ...booleans}, defaults.keys.toSet());
+      for (final entry in texts.entries) {
+        expect(script, contains('spaces ${entry.value} "\$${entry.key}"'));
+      }
+    });
+
+    for (final entry in texts.entries) {
+      test('${entry.value} of one space fails', () {
+        final result = run({entry.key: ' '});
+
+        expect(result.exitCode, 1);
+        expect(errors(result), [spaces(entry.value)]);
+        expect(result.stderr, isEmpty);
+      });
+    }
+
+    test('tabs and line ends count as spaces', () {
+      for (final value in ['   ', '\t', '\n', ' \t\r\n ', '\n\n']) {
+        final result = run({'DEFINE_FILES': value});
+
+        expect(result.exitCode, 1, reason: value.codeUnits.toString());
+        expect(errors(result), [spaces('define-files')]);
+      }
+    });
+
+    test('a value with spaces around it or inside it passes', () {
+      for (final value in [' lib', 'lib ', ' lib test ', 'lib\ntest\n']) {
+        final result = run({'COVERAGE_SOURCE': value});
+
+        expect(result.exitCode, 0, reason: value.codeUnits.toString());
+        expect(result.stdout, isEmpty);
+      }
+    });
+
+    test('the one that is only spaces is named, not the one that needs '
+        'it', () {
+      final result = run({'DEFINE_FILES': ' ', 'DEFINE_SOURCE': 'lib'});
+
+      expect(result.exitCode, 1);
+      expect(errors(result), [spaces('define-files')]);
+    });
+
+    test('only spaces do not stand in for the input another one needs', () {
+      final result = run({
+        'COVERAGE_SOURCE': ' ',
+        'COVERAGE_FAIL_UNREPORTED': 'true',
+      });
+
+      expect(result.exitCode, 1);
+      expect(errors(result), [spaces('coverage-source')]);
+    });
+
+    test('inputs of only spaces come first, with the others in the same '
+        'run', () {
+      final result = run({
+        'DEFINE_OPTIONAL': ' ',
+        'ARB_TEMPLATE': '  ',
+        'COVERAGE_FAIL_UNREPORTED': 'true',
+      });
+
+      expect(result.exitCode, 1);
+      expect(errors(result), [
+        spaces('define-optional'),
+        spaces('arb-template'),
+        needs('coverage-fail-unreported', 'coverage-source'),
+      ]);
+    });
+
+    test('an input of only spaces that needs another one has one line', () {
+      final result = run({'DEFINE_SOURCE': ' ', 'ARB_USE_ESCAPING': 'true'});
+
+      expect(result.exitCode, 1);
+      expect(errors(result), [
+        spaces('define-source'),
+        needs('arb-use-escaping', arb),
+      ]);
+    });
+
+    test('a star or a question mark is a value, not a pattern', () {
+      final result = run({'DEFINE_FILES': '*', 'ARB_DIRECTORY': '?'});
+
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      expect(result.stdout, isEmpty);
     });
 
     test('a value is never run or expanded', () {

@@ -106,6 +106,10 @@ jobs:
       # define-source alone no step would compare anything and the job would
       # be green; coverage-fail-unreported alone would fail, but only after
       # the tests. Both are said here, before anything is installed.
+      #
+      # A list or a path of only spaces is set for the `if:` of its step and
+      # empty for the loop that reads it: define-source: ' ' compared nothing
+      # and the job was green. That is said here as well.
       - name: Check the inputs
         env:
           COVERAGE_SOURCE: ${{ inputs.coverage-source }}
@@ -120,10 +124,27 @@ jobs:
           ARB_USE_ESCAPING: ${{ inputs.arb-use-escaping }}
         run: |
           problems=0
+          named=' '
           needs() {
+            # One line for an input: only spaces has been said already.
+            case "$named" in *" $1 "*) return ;; esac
             echo "::error::$1 is set and $2 is not. Without it $1 has no effect: set $2 as well, or take $1 out."
             problems=$((problems + 1))
           }
+          spaces() {
+            if [ -n "$2" ] && [ -z "${2//[[:space:]]/}" ]; then
+              echo "::error::$1 is set to nothing but spaces. Give it a value, or take $1 out."
+              problems=$((problems + 1))
+              named="$named$1 "
+            fi
+          }
+          spaces coverage-source "$COVERAGE_SOURCE"
+          spaces define-files "$DEFINE_FILES"
+          spaces define-optional "$DEFINE_OPTIONAL"
+          spaces define-source "$DEFINE_SOURCE"
+          spaces arb-directory "$ARB_DIRECTORY"
+          spaces arb-l10n-yaml "$ARB_L10N_YAML"
+          spaces arb-template "$ARB_TEMPLATE"
           if [ "$COVERAGE_FAIL_UNREPORTED" = true ] && [ -z "$COVERAGE_SOURCE" ]; then
             needs coverage-fail-unreported coverage-source
           fi

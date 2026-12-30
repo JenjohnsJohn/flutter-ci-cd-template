@@ -86,6 +86,9 @@ as dry runs, so a change to a reusable workflow is tried on the example before i
   `flutter-checks.yml` fails a call that sets it alone. The script of the step is taken out of
   the workflow file and run with bash by `tool/ci_tools/test/workflow_inputs_test.dart`, so the
   line gets a test there as well.
+- **A list or a path the step reads gets a `spaces` line there too**, so a value of only spaces
+  fails the call instead of turning a step on with nothing to read. The test file has the list of
+  these inputs and fails when the step reads one that has no such line.
 - **Actions are named by their major version tag**, as the ones in use are. SECURITY.md says why
   that is the choice here and what a stricter repository does instead.
 
