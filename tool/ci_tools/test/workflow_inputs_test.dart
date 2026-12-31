@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
+import 'workflow_step.dart';
+
 /// Runs the "Check the inputs" step of flutter-checks.yml the way GitHub
 /// Actions does: its script, with bash, the inputs in the environment.
 ///
@@ -13,9 +15,10 @@ import 'package:test/test.dart';
 /// in a repository that keeps `ci_tools` somewhere else.
 void main() {
   const workflow = '../../.github/workflows/flutter-checks.yml';
+  const name = '      - name: Check the inputs';
   final file = File(workflow);
   final found = file.existsSync();
-  final script = found ? stepScript(file.readAsLinesSync()) : '';
+  final script = found ? stepScript(file.readAsLinesSync(), name) : '';
 
   ProcessResult run([Map<String, String> inputs = const {}]) {
     return Process.runSync(
@@ -41,7 +44,7 @@ void main() {
   group('Check the inputs', () {
     test('the step is in the workflow, before the checkout', () {
       final lines = file.readAsLinesSync();
-      final step = lines.indexOf('      - name: Check the inputs');
+      final step = lines.indexOf(name);
       final checkout = lines.indexOf('      - uses: actions/checkout@v4');
 
       expect(step, greaterThan(0));
@@ -56,7 +59,7 @@ void main() {
           if (RegExp(r'^      [a-z0-9-]+:$').hasMatch(line))
             line.trim().replaceAll(':', ''),
       };
-      final read = stepInputs(lines);
+      final read = stepInputs(lines, name);
 
       expect(read, hasLength(defaults.length));
       expect(declared, containsAll(read));
@@ -307,32 +310,3 @@ const defaults = {
   'ARB_ALLOW_UNTRANSLATED': 'false',
   'ARB_USE_ESCAPING': 'false',
 };
-
-/// The lines of the step, from its name to the next step.
-List<String> stepLines(List<String> lines) {
-  final start = lines.indexOf('      - name: Check the inputs');
-  if (start < 0) return const [];
-  final rest = lines.sublist(start + 1);
-  final end = rest.indexWhere((line) => line.startsWith('      - '));
-  return end < 0 ? rest : rest.sublist(0, end);
-}
-
-/// The text below `run: |` of the step, without its indentation.
-String stepScript(List<String> lines) {
-  final step = stepLines(lines);
-  final run = step.indexOf('        run: |');
-  if (run < 0) return '';
-  return [
-    for (final line in step.sublist(run + 1))
-      if (line.startsWith('          ')) line.substring(10) else '',
-  ].join('\n');
-}
-
-/// The names in `${{ inputs.<name> }}` of the step's `env:`.
-List<String> stepInputs(List<String> lines) {
-  final input = RegExp(r'\$\{\{ inputs\.([a-z0-9-]+) \}\}');
-  return [
-    for (final line in stepLines(lines))
-      for (final match in input.allMatches(line)) match.group(1)!,
-  ];
-}
