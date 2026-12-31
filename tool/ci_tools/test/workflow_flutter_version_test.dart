@@ -57,6 +57,14 @@ void main() {
       'such file. The path is counted from the root of the repository, not '
       'from working-directory.\n';
 
+  const onlySpaces =
+      '::error::flutter-version is set to nothing but spaces. Give it a '
+      'version, or take flutter-version out and the version file is read.\n';
+
+  const notOneWord =
+      '::error::flutter-version must be one version such as 3.50.3 or 3.x, '
+      'without a space or a line end inside it.\n';
+
   group('Find the Flutter version', () {
     test('the step is in the workflow, between checkout and install', () {
       final lines = file.readAsLinesSync();
@@ -95,6 +103,85 @@ void main() {
 
         expect(result.exitCode, 0, reason: '${result.stderr}');
         expect(handedOn(), 'version=3.x\n');
+      });
+
+      for (final entry in const {
+        'spaces around it': '  3.48.0 ',
+        'a line end behind it': '3.48.0\n',
+        'a Windows line end behind it': '3.48.0\r\n',
+        'a tab in front': '\t3.48.0',
+        'empty lines around it': '\n3.48.0\n\n',
+      }.entries) {
+        test('with ${entry.key} is handed on without them', () {
+          final result = run(version: entry.value);
+
+          expect(result.exitCode, 0, reason: '${result.stderr}');
+          expect(handedOn(), 'version=3.48.0\n');
+          expect(
+            result.stdout,
+            'Flutter 3.48.0, from the flutter-version input.\n',
+          );
+        });
+      }
+
+      for (final entry in const {
+        'one space': ' ',
+        'spaces and a tab': '  \t ',
+        'a line end': '\n',
+        'a Windows line end': '\r\n',
+      }.entries) {
+        test('of only ${entry.key} fails and hands nothing on', () {
+          final result = run(version: entry.value);
+
+          expect(result.exitCode, 1);
+          expect(result.stdout, onlySpaces);
+          expect(result.stderr, isEmpty);
+          expect(handedOn(), isEmpty);
+        });
+      }
+
+      test('of only spaces is not replaced by the file', () {
+        write(pinFile, '3.50.3\n');
+        final result = run(version: ' ');
+
+        expect(result.exitCode, 1);
+        expect(result.stdout, onlySpaces);
+        expect(handedOn(), isEmpty);
+      });
+
+      for (final entry in const {
+        'a space inside': '3.48.0 3.50.3',
+        'a tab inside': '3.48.0\tbeta',
+        'a second line': '3.48.0\n3.50.3',
+        'a second line after a Windows line end': '3.48.0\r\n3.50.3',
+        'a line that names another output': '3.48.0\nchannel=beta',
+      }.entries) {
+        test('with ${entry.key} fails without printing its text', () {
+          final result = run(version: entry.value);
+
+          expect(result.exitCode, 1);
+          expect(result.stdout, notOneWord);
+          expect(result.stderr, isEmpty);
+          expect(handedOn(), isEmpty);
+        });
+      }
+
+      test('with a command in it is never run', () {
+        final marker = File('${repository.path}/marker');
+        final result = run(version: '\$(touch marker) `touch marker`');
+
+        expect(result.exitCode, 1);
+        expect(marker.existsSync(), isFalse);
+        expect(result.stdout, isNot(contains('touch')));
+      });
+
+      test('with a command in one word is handed on as text', () {
+        final marker = File('${repository.path}/marker');
+        final result = run(version: '\$(touch\${IFS}marker)');
+
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        expect(marker.existsSync(), isFalse);
+        expect(handedOn(), 'version=\$(touch\${IFS}marker)\n');
       });
 
       test('wins over a named file that is not there', () {
