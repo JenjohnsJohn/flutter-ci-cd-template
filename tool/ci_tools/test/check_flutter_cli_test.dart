@@ -163,6 +163,59 @@ void main() {
     expect(result.stderr, contains('"stable" is not a Flutter version'));
   });
 
+  test('space and a line end around --pinned do not count', () {
+    final result = run(['--pinned', ' 3.50.2\n', releases]);
+
+    expect(result.exitCode, 1, reason: '${result.stderr}');
+    expect(result.stdout, 'Flutter 3.50.3 is out (pinned: 3.50.2)\n');
+  });
+
+  test('exit code 2 for --pinned of only spaces, and no file stands in', () {
+    File('${temp.path}/.flutter-version').writeAsStringSync('3.50.3\n');
+
+    final result = run(['--pinned', ' \t', releases], directory: temp.path);
+
+    expect(result.exitCode, 2);
+    expect(result.stdout, isEmpty);
+    expect(
+      result.stderr,
+      startsWith(
+        'check_flutter: The pinned version is nothing but spaces. '
+        'Give a version such as 3.50.3\n',
+      ),
+    );
+  });
+
+  for (final entry in const {
+    'a space inside': '3.50.2 and more',
+    'a second line': '3.50.2\n3.50.3',
+    'a line that names an output': '3.50.2\nup-to-date=true',
+  }.entries) {
+    test('exit code 2 for --pinned with ${entry.key}, and no title', () {
+      final report = '${temp.path}/report.md';
+
+      final result = run([
+        '--pinned',
+        entry.value,
+        '--report',
+        report,
+        releases,
+      ]);
+
+      expect(result.exitCode, 2);
+      expect(result.stdout, isEmpty);
+      expect(
+        result.stderr,
+        startsWith(
+          'check_flutter: The pinned version must be one version such as '
+          '3.50.3, without a space or a line end inside it\n',
+        ),
+      );
+      expect(result.stderr, isNot(contains('up-to-date')));
+      expect(File(report).existsSync(), isFalse);
+    });
+  }
+
   test('exit code 2 for a missing or unreadable releases file', () {
     final missing = run(['--pinned', '3.50.2', '${temp.path}/nothing.json']);
     expect(missing.exitCode, 2);
