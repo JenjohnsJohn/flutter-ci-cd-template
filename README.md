@@ -48,7 +48,7 @@ jobs:
 | Input | Default | Meaning |
 | --- | --- | --- |
 | `working-directory` | `.` | Directory of the `pubspec.yaml` to check (for a monorepo, call the workflow once per package). |
-| `flutter-version` | the version in the file | Wins over the file. For one job that needs another version. |
+| `flutter-version` | the version in the file | Wins over the file. For one job that needs another version. Only spaces fails the job. |
 | `flutter-version-file` | `.flutter-version` | File with the version as its one line, counted from the root of the repository. Without the input and without `.flutter-version`, the latest of the channel is installed. A file with another name has to be there. |
 | `flutter-channel` | `stable` | |
 | `min-coverage` | `0` (off) | Lowest line coverage in percent of all files together that passes. At `0` the total is shown and not judged. |
@@ -105,7 +105,7 @@ The file holds a full version such as `3.50.3` or `3.52.0-0.2.pre`, without a `v
 
 Each workflow looks for the version in this order:
 
-1. The `flutter-version` input, when the caller gives one. It is passed on as it is.
+1. The `flutter-version` input, when the caller gives one. Space around it does not count; apart from that it is passed on as it is, so a range such as `3.x` works. In `flutter-checks.yml` an input of only spaces, or with a space or a line end inside it, fails the run.
 2. The file named by `flutter-version-file`, `.flutter-version` by default.
 3. With neither: `flutter-checks.yml` installs the latest of the channel, as it did before the file existed, and `flutter-version.yml` fails, because it has nothing to compare.
 
@@ -567,6 +567,7 @@ What the tool does not check: that a plural has the cases its language needs bey
 - **A closed issue is an answer.** The search for an existing issue includes closed ones. Whoever closes "Flutter 3.50.3 is out" without changing the pin has decided to skip that release, and the workflow does not open it again a week later. The next release has a new title.
 - **The pinned version is a file, not an input repeated in every caller.** Two lines that have to change together are changed apart sooner or later, and then the checks run on one version while the weekly check watches another. The input stays as an override, so a workflow that passes it keeps working.
 - **A version file that was named has to exist.** Without `.flutter-version` the checks install the latest of the channel, so a repository can use the workflow before it pins anything. A call with `flutter-version-file: tooling/flutter.txt` has pinned something, and when that file was missing (a typing mistake, or a path counted from `working-directory`) the job installed the latest all the same and was green on a version nobody chose. It fails now. The default name is the one exception because the workflow cannot tell `.flutter-version` written by the caller from the default. The script of the step is run by `tool/ci_tools/test/workflow_flutter_version_test.dart`.
+- **A `flutter-version` of only spaces is a mistake, not "no input".** It comes from an expression that came out empty next to a space, or from a quoted blank in the caller. The step used to hand the space on to the action that installs Flutter, and a line end inside the input wrote a second line into the outputs of the step. Now space around the input does not count, and an input of only spaces, or with a space or a line end inside it, fails before anything is installed. The version file does not stand in: the caller set the input. A range such as `3.x` still goes through, so the input is not held to the form of a full version as the file is.
 - **A `v` in the version file is an error, not something to strip.** The line is handed to the action that installs Flutter as it is. The tool and the workflow accept the same text, and the message shows the version without the `v`.
 - **A newer Flutter does not fail a run.** Exit code `1` of the check is turned into an output, and only `2` stops the job. A red scheduled run would say "the check is broken", which is a different message from "there is something to update".
 - **The define files are compared with each other, without a schema file.** A list of expected keys would be a third place to keep up to date. The files of the other flavours already say what is expected.

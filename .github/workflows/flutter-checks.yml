@@ -22,7 +22,7 @@ on:
         type: string
         default: .
       flutter-version:
-        description: Flutter version to install. Wins over the version file. Empty means the version in that file.
+        description: Flutter version to install, for example 3.50.3 or 3.x. Wins over the version file. Empty means the version in that file. Only spaces fails the job.
         type: string
         default: ''
       flutter-version-file:
@@ -178,6 +178,10 @@ jobs:
       # and without the file it is the latest of the channel. The text of the
       # file is checked before it is used and is never printed unchecked.
       #
+      # The input may be a range such as 3.x, so it is not held to the form
+      # of a full version. It has to be one word: of only spaces it is a
+      # mistake, not "no input", and no file stands in for it.
+      #
       # That last case is for the default name only. A caller who names
       # another file means that file: when it is missing, the name is wrong
       # or counted from the working directory, and installing the latest
@@ -189,7 +193,18 @@ jobs:
           VERSION_FILE: ${{ inputs.flutter-version-file }}
         run: |
           if [ -n "$VERSION" ]; then
-            version=$VERSION
+            # Space and line ends around the version do not count.
+            version=${VERSION#"${VERSION%%[![:space:]]*}"}
+            version=${version%"${version##*[![:space:]]}"}
+            if [ -z "$version" ]; then
+              echo "::error::flutter-version is set to nothing but spaces. Give it a version, or take flutter-version out and the version file is read."
+              exit 1
+            fi
+            # A line end inside it would write a second line into the outputs.
+            if [[ $version == *[[:space:]]* ]]; then
+              echo "::error::flutter-version must be one version such as 3.50.3 or 3.x, without a space or a line end inside it."
+              exit 1
+            fi
             echo "Flutter $version, from the flutter-version input."
           elif [ -f "$VERSION_FILE" ]; then
             version=$(tr -d '\r' < "$VERSION_FILE")
