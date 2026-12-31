@@ -105,7 +105,7 @@ The file holds a full version such as `3.50.3` or `3.52.0-0.2.pre`, without a `v
 
 Each workflow looks for the version in this order:
 
-1. The `flutter-version` input, when the caller gives one. Space around it does not count; apart from that it is passed on as it is, so a range such as `3.x` works. In `flutter-checks.yml` an input of only spaces, or with a space or a line end inside it, fails the run.
+1. The `flutter-version` input, when the caller gives one. Space around it does not count; apart from that `flutter-checks.yml` passes it on as it is, so a range such as `3.x` works there. `flutter-version.yml` compares, so it needs a full version. In both, an input of only spaces, or with a space or a line end inside it, fails the run.
 2. The file named by `flutter-version-file`, `.flutter-version` by default.
 3. With neither: `flutter-checks.yml` installs the latest of the channel, as it did before the file existed, and `flutter-version.yml` fails, because it has nothing to compare.
 
@@ -284,7 +284,7 @@ Flutter 3.50.3 is out (pinned: 3.50.2)
 
 The line it prints is written as the title of an issue, and `--report` writes the body: both versions, the release date, the Dart version that ships with it, whether it is a patch or a new stable release, and a short checklist. On GitHub Actions the report is also added to the summary page of the run. Exit codes: `0` up to date, `1` a newer stable is out, `2` wrong arguments or a file that is not the list of releases.
 
-Without `--pinned`, the pin is read from `.flutter-version` in the directory the command runs in, or from the file named by `--version-file`. `--pinned 3.50.2` gives the version directly and wins over the file. The example above ran in a repository whose `.flutter-version` says `3.50.2`.
+Without `--pinned`, the pin is read from `.flutter-version` in the directory the command runs in, or from the file named by `--version-file`. `--pinned 3.50.2` gives the version directly and wins over the file. Space around it does not count; of only spaces, or with a space or a line end inside it, it ends with exit code `2`, because the line the command prints has to stay one line. The example above ran in a repository whose `.flutter-version` says `3.50.2`.
 
 A pin that is ahead of stable, a beta for example, counts as up to date.
 
@@ -310,7 +310,7 @@ jobs:
 
 | Input | Default | Meaning |
 | --- | --- | --- |
-| `flutter-version` | the version in the file | The version the project pins. Wins over the file. |
+| `flutter-version` | the version in the file | The version the project pins, a full one such as `3.50.2`. Wins over the file. Only spaces fails the job. |
 | `flutter-version-file` | `.flutter-version` | File with the pinned version as its one line. |
 | `dry-run` | `false` | Compare and write the report, but open no issue. |
 | `releases-url` | Flutter's list for Linux | Where the list of releases is downloaded from. |
@@ -568,6 +568,7 @@ What the tool does not check: that a plural has the cases its language needs bey
 - **The pinned version is a file, not an input repeated in every caller.** Two lines that have to change together are changed apart sooner or later, and then the checks run on one version while the weekly check watches another. The input stays as an override, so a workflow that passes it keeps working.
 - **A version file that was named has to exist.** Without `.flutter-version` the checks install the latest of the channel, so a repository can use the workflow before it pins anything. A call with `flutter-version-file: tooling/flutter.txt` has pinned something, and when that file was missing (a typing mistake, or a path counted from `working-directory`) the job installed the latest all the same and was green on a version nobody chose. It fails now. The default name is the one exception because the workflow cannot tell `.flutter-version` written by the caller from the default. The script of the step is run by `tool/ci_tools/test/workflow_flutter_version_test.dart`.
 - **A `flutter-version` of only spaces is a mistake, not "no input".** It comes from an expression that came out empty next to a space, or from a quoted blank in the caller. The step used to hand the space on to the action that installs Flutter, and a line end inside the input wrote a second line into the outputs of the step. Now space around the input does not count, and an input of only spaces, or with a space or a line end inside it, fails before anything is installed. The version file does not stand in: the caller set the input. A range such as `3.x` still goes through, so the input is not held to the form of a full version as the file is.
+- **The weekly check holds its `flutter-version` input to one word as well.** There the version ends up in the title of the issue, and the title in the outputs of the step. `3.48.0` with a line end and `up-to-date=true` behind it used to write that second line into the outputs, a second `up-to-date` behind the one the step had written for a newer stable. The step now fails for such an input before it starts anything, `check_flutter` refuses it on its own (exit code `2`), and a release in Flutter's list whose version has a line end inside is passed over. The script of the step is run by `tool/ci_tools/test/workflow_compare_version_test.dart`, with a stand-in for `dart`.
 - **A `v` in the version file is an error, not something to strip.** The line is handed to the action that installs Flutter as it is. The tool and the workflow accept the same text, and the message shows the version without the `v`.
 - **A newer Flutter does not fail a run.** Exit code `1` of the check is turned into an output, and only `2` stops the job. A red scheduled run would say "the check is broken", which is a different message from "there is something to update".
 - **The define files are compared with each other, without a schema file.** A list of expected keys would be a third place to keep up to date. The files of the other flavours already say what is expected.
