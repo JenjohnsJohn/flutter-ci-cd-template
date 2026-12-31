@@ -99,6 +99,7 @@ final class FlutterCheck {
 }
 
 final _numbers = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)');
+final _space = RegExp(r'\s');
 
 /// The three numbers [version] starts with, or null when it has none.
 ///
@@ -135,7 +136,9 @@ FlutterRelease latestStable(String releasesJson) {
       if (entry is Map<String, Object?> &&
           entry['channel'] == 'stable' &&
           entry['version'] is String &&
-          versionNumbers(entry['version']! as String) != null)
+          versionNumbers(entry['version']! as String) != null &&
+          // The version ends up in a one-line title.
+          !_space.hasMatch((entry['version']! as String).trim()))
         entry,
   ];
   if (stable.isEmpty) {
@@ -178,13 +181,28 @@ int _compare(String a, String b) {
 /// [versionFile] is the file [pinned] was read from, if any. The report
 /// then names it as the place to change.
 ///
-/// Throws a [FormatException] when [pinned] is not a version or the
+/// Space and line ends around [pinned] do not count. Inside it they are
+/// refused: [FlutterCheck.summary] is one line, the title of an issue.
+///
+/// Throws a [FormatException] when [pinned] is not one version or the
 /// releases cannot be read.
 FlutterCheck checkFlutter({
   required String pinned,
   required String releasesJson,
   String? versionFile,
 }) {
+  if (pinned.isNotEmpty && pinned.trim().isEmpty) {
+    throw const FormatException(
+      'The pinned version is nothing but spaces. Give a version such as '
+      '3.50.3',
+    );
+  }
+  if (_space.hasMatch(pinned.trim())) {
+    throw const FormatException(
+      'The pinned version must be one version such as 3.50.3, without a '
+      'space or a line end inside it',
+    );
+  }
   final mine = versionNumbers(pinned);
   if (mine == null) {
     throw FormatException('"$pinned" is not a Flutter version');
