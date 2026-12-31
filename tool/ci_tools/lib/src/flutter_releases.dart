@@ -101,6 +101,12 @@ final class FlutterCheck {
 final _numbers = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)');
 final _space = RegExp(r'\s');
 
+// What may follow the three numbers of a pinned version: a part that starts
+// with - (`-0.2.pre`), a part that starts with + (`+hotfix.8`), or both.
+final _pinned = RegExp(
+  r'^v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$',
+);
+
 /// The three numbers [version] starts with, or null when it has none.
 ///
 /// A leading `v` and anything after the third number (`-0.2.pre`,
@@ -183,6 +189,9 @@ int _compare(String a, String b) {
 ///
 /// Space and line ends around [pinned] do not count. Inside it they are
 /// refused: [FlutterCheck.summary] is one line, the title of an issue.
+/// Text stuck to the version (`3.50.2beta`, `3.50.2.1`) is refused as well,
+/// since only the three numbers would be compared; a `v` in front and a
+/// part that starts with `-` or `+` (`3.52.0-0.2.pre`) are taken.
 ///
 /// Throws a [FormatException] when [pinned] is not one version or the
 /// releases cannot be read.
@@ -206,6 +215,14 @@ FlutterCheck checkFlutter({
   final mine = versionNumbers(pinned);
   if (mine == null) {
     throw FormatException('"$pinned" is not a Flutter version');
+  }
+  if (!_pinned.hasMatch(pinned.trim())) {
+    // 3.50.2beta, 3.50.2.1: the numbers would be read and the rest shown.
+    throw FormatException(
+      '"${pinned.trim()}" is not a Flutter version: after '
+      '${mine.join('.')} only a part that starts with - or + can follow, '
+      'as in 3.52.0-0.2.pre',
+    );
   }
   final latest = latestStable(releasesJson);
   final theirs = versionNumbers(latest.version)!;
