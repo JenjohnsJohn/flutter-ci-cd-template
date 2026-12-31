@@ -284,7 +284,7 @@ Flutter 3.50.3 is out (pinned: 3.50.2)
 
 The line it prints is written as the title of an issue, and `--report` writes the body: both versions, the release date, the Dart version that ships with it, whether it is a patch or a new stable release, and a short checklist. On GitHub Actions the report is also added to the summary page of the run. Exit codes: `0` up to date, `1` a newer stable is out, `2` wrong arguments or a file that is not the list of releases.
 
-Without `--pinned`, the pin is read from `.flutter-version` in the directory the command runs in, or from the file named by `--version-file`. `--pinned 3.50.2` gives the version directly and wins over the file. Space around it does not count; of only spaces, or with a space or a line end inside it, it ends with exit code `2`, because the line the command prints has to stay one line. The example above ran in a repository whose `.flutter-version` says `3.50.2`.
+Without `--pinned`, the pin is read from `.flutter-version` in the directory the command runs in, or from the file named by `--version-file`. `--pinned 3.50.2` gives the version directly and wins over the file. Space around it does not count; of only spaces, or with a space or a line end inside it, it ends with exit code `2`, because the line the command prints has to stay one line. Text stuck to the version (`3.50.2beta`, `3.50.2.1`) ends with exit code `2` as well: only the three numbers would be compared, and the rest would be printed as if it had been. A `v` in front and a part that starts with `-` or `+` (`3.52.0-0.2.pre`) are taken. The example above ran in a repository whose `.flutter-version` says `3.50.2`.
 
 A pin that is ahead of stable, a beta for example, counts as up to date.
 

@@ -163,6 +163,37 @@ void main() {
     expect(result.stderr, contains('"stable" is not a Flutter version'));
   });
 
+  test('exit code 2 for --pinned with text stuck to the version', () {
+    final report = '${temp.path}/report.md';
+
+    final result = run([
+      '--pinned',
+      '3.50.2beta',
+      '--report',
+      report,
+      releases,
+    ]);
+
+    expect(result.exitCode, 2);
+    expect(result.stdout, isEmpty);
+    expect(
+      result.stderr,
+      startsWith(
+        'check_flutter: "3.50.2beta" is not a Flutter version: after 3.50.2 '
+        'only a part that starts with - or + can follow, as in '
+        '3.52.0-0.2.pre\n',
+      ),
+    );
+    expect(File(report).existsSync(), isFalse);
+  });
+
+  test('a prerelease given with --pinned is still taken', () {
+    final result = run(['--pinned', '3.52.0-0.2.pre', releases]);
+
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(result.stdout, 'Flutter 3.52.0-0.2.pre is the newest stable.\n');
+  });
+
   test('space and a line end around --pinned do not count', () {
     final result = run(['--pinned', ' 3.50.2\n', releases]);
 
