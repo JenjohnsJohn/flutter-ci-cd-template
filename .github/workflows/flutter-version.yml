@@ -87,14 +87,29 @@ jobs:
           VERSION_FILE: ${{ inputs.flutter-version-file }}
           CI_TOOLS: ${{ inputs.ci-tools-directory }}
         run: |
-          dart pub get --directory "$CI_TOOLS"
           # The input wins. Without it the tool reads the file and says what
           # is wrong with it: missing, empty or not a version.
           if [ -n "$PINNED" ]; then
-            pinned=(--pinned "$PINNED")
+            # Space and line ends around the version do not count.
+            version=${PINNED#"${PINNED%%[![:space:]]*}"}
+            version=${version%"${version##*[![:space:]]}"}
+            # Of only spaces it is a mistake, not "no input": the file does
+            # not stand in for it.
+            if [ -z "$version" ]; then
+              echo "::error::flutter-version is set to nothing but spaces. Give it a version, or take flutter-version out and the version file is read."
+              exit 1
+            fi
+            # The version goes into the title and the title into the outputs,
+            # where a line end would start a second output.
+            if [[ $version == *[[:space:]]* ]]; then
+              echo "::error::flutter-version must be one version such as 3.50.3, without a space or a line end inside it."
+              exit 1
+            fi
+            pinned=(--pinned "$version")
           else
             pinned=(--version-file "$VERSION_FILE")
           fi
+          dart pub get --directory "$CI_TOOLS"
           status=0
           title=$(dart run "$CI_TOOLS/bin/check_flutter.dart" \
             "${pinned[@]}" \
