@@ -252,6 +252,67 @@ void main() {
       }
     });
 
+    test('throws for text stuck to the pinned version', () {
+      const after = {
+        '3.50.2beta': '3.50.2',
+        '3.50.2.1': '3.50.2',
+        'v3.50.2rc1': '3.50.2',
+        '3.50.2-': '3.50.2',
+        '3.50.2+': '3.50.2',
+        '3.50.2_1': '3.50.2',
+        '3.50.2-0.2.pre!': '3.50.2',
+        '3.50.2+a+b': '3.50.2',
+        '3.50.2:[skip-ci]': '3.50.2',
+        '03.050.2x': '3.50.2',
+        '3.50.2"><b>': '3.50.2',
+      };
+      for (final entry in after.entries) {
+        expect(
+          () => check(entry.key),
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.message,
+              'message',
+              '"${entry.key}" is not a Flutter version: after ${entry.value} '
+                  'only a part that starts with - or + can follow, as in '
+                  '3.52.0-0.2.pre',
+            ),
+          ),
+          reason: entry.key,
+        );
+      }
+    });
+
+    test('the message names the version without the space around it', () {
+      expect(
+        () => check(' 3.50.2beta\n'),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            startsWith('"3.50.2beta" is not a Flutter version: after 3.50.2 '),
+          ),
+        ),
+      );
+    });
+
+    test('takes a v in front and a part that starts with - or +', () {
+      const gaps = {
+        '3.50.2': FlutterGap.patch,
+        'v3.50.2': FlutterGap.patch,
+        '3.50.2-0.2.pre': FlutterGap.patch,
+        '1.12.13+hotfix.8': FlutterGap.major,
+        'v1.12.13+hotfix.8': FlutterGap.major,
+        '3.50.3-rc.1+build.5': FlutterGap.none,
+        '3.52.0-0.2.pre': FlutterGap.none,
+      };
+      for (final entry in gaps.entries) {
+        final result = check(entry.key);
+        expect(result.gap, entry.value, reason: entry.key);
+        expect(result.pinned, entry.key);
+      }
+    });
+
     test('the summary is one line for every pinned version it takes', () {
       for (final pinned in const ['3.50.2', ' v3.50.2\n', '3.52.0-0.2.pre']) {
         expect(check(pinned).summary, isNot(contains('\n')));
