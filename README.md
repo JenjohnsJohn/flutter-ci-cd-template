@@ -251,11 +251,21 @@ jobs:
 | --- | --- | --- |
 | `working-directory` | `.` | Directory of the `pubspec.yaml` and `CHANGELOG.md` to release. |
 | `tag` | the tag that started the run | |
-| `dry-run` | `false` | Check and write the release notes, create nothing. Without a tag it uses the pubspec version. |
+| `dry-run` | `false` | Check and write the release notes, create nothing. Without a tag it uses the pubspec version, and fails when the pubspec is missing or has none. |
 | `ci-tools-directory` | `tool/ci_tools` | Where you copied the tool to. |
 | `timeout-minutes` | `10` | |
 
 The outputs `tag` and `build-number` (the run number of the workflow) are there for the build job that follows.
+
+The first step, "Find the tag", decides which tag is checked and says so in its log: `Tag v1.4.0, from the tag input.`, `from the tag that started the run.` or, in a dry run without a tag, `from the version in example/pubspec.yaml.` The `tag` input wins over the tag that started the run. What a tag has to look like is the release check's question, so `nightly` is handed on and fails there with the other problems. Three things stop the step itself, each with one annotation:
+
+```text
+::error::Not started by a tag and no tag input given.
+::error::A dry run without a tag reads the version of app/pubspec.yaml, and the repository has no such file. working-directory is counted from the root of the repository.
+::error::A dry run without a tag reads the version of app/pubspec.yaml, and it has none. Give the pubspec a version, or pass a tag.
+```
+
+A tag with a line break in it stops the step as well, so the `tag` output is always one line.
 
 Called with `dry-run: true` from the pull-request workflow, it asks of every commit whether it could be released: a version bump without its changelog section fails the pull request, not the release day. This repository does that for `example/` (see `ci.yml`), and the notes appear on the summary page of the run. The step that creates the release has not run in this repository yet, because the template itself has no version tags.
 
@@ -547,6 +557,7 @@ What the tool does not check: that a plural has the cases its language needs bey
 - **Generated code is excluded by default** (`*.g.dart`, `*.freezed.dart`, generated localisations). It is not written by hand and should not move the number in either direction.
 - **`permissions: contents: read`.** The checks only read the repository.
 - **The release check runs first and reports everything at once.** A tag that does not match the pubspec should fail in seconds, before a build that takes twenty minutes, and one run should be enough to see all that has to be fixed.
+- **A dry run that finds no version says so itself.** Without a tag, a dry run makes one from the pubspec version. A pubspec without a version used to give the tag `v`, and the release check answered `The tag "v" is not a version such as v1.4.0.` – true, and no help to somebody who never wrote a tag. A missing pubspec ended the step with a line from `sed` and no annotation. Both are now errors of "Find the tag" that name the file. The step still does not judge a version it did find: that stays with the release check, which lists everything at once.
 - **The release workflow asks for no permissions itself.** The caller grants `contents: write` for a real release and nothing beyond reading for a dry run, so the pull-request workflow keeps its read-only token.
 - **Inputs reach the scripts through `env:`.** A tag name is text somebody else chose; it is never pasted into a shell script.
 - **An input that would do nothing fails the job.** `define-source` without `define-files` used to skip the step, and the job was green with no key compared; the person who set it believed otherwise. The first step of `flutter-checks.yml` now stops such a call, which turns a call that was green red. That is the one place where a change may break a caller: the green was not telling the truth. The script of the step is run by `tool/ci_tools/test/workflow_inputs_test.dart`.
