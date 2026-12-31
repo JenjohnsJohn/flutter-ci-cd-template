@@ -214,5 +214,67 @@ void main() {
       expect(() => check('stable'), throwsFormatException);
       expect(() => check(''), throwsFormatException);
     });
+
+    test('throws for a pinned version of only spaces', () {
+      for (final pinned in const [' ', '\t ', '\n', '\r\n']) {
+        expect(
+          () => check(pinned),
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.message,
+              'message',
+              'The pinned version is nothing but spaces. '
+                  'Give a version such as 3.50.3',
+            ),
+          ),
+        );
+      }
+    });
+
+    test('throws for space or a line end inside the pinned version', () {
+      for (final pinned in const [
+        '3.50.2 3.50.3',
+        '3.50.2\tbeta',
+        '3.50.2\nup-to-date=true',
+        ' 3.50.2\r\n3.50.3 ',
+      ]) {
+        expect(
+          () => check(pinned),
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.message,
+              'message',
+              'The pinned version must be one version such as 3.50.3, '
+                  'without a space or a line end inside it',
+            ),
+          ),
+        );
+      }
+    });
+
+    test('the summary is one line for every pinned version it takes', () {
+      for (final pinned in const ['3.50.2', ' v3.50.2\n', '3.52.0-0.2.pre']) {
+        expect(check(pinned).summary, isNot(contains('\n')));
+      }
+    });
+
+    test('a release whose version has a line end inside is passed over', () {
+      final list = jsonEncode({
+        'current_release': {'stable': 'bad'},
+        'releases': [
+          {
+            'hash': 'bad',
+            'channel': 'stable',
+            'version': '3.60.0\nup-to-date=true',
+          },
+          {'hash': 'good', 'channel': 'stable', 'version': '3.50.3'},
+        ],
+      });
+
+      final result = checkFlutter(pinned: '3.50.2', releasesJson: list);
+
+      expect(result.latest.version, '3.50.3');
+      expect(result.summary, 'Flutter 3.50.3 is out (pinned: 3.50.2)');
+    });
   });
 }
