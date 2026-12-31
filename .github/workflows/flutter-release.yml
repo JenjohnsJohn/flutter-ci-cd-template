@@ -29,7 +29,7 @@ on:
         type: string
         default: ''
       dry-run:
-        description: Check and write the release notes, but create nothing. Without a tag, the pubspec version is used.
+        description: Check and write the release notes, but create nothing. Without a tag, the pubspec version is used; a pubspec without one fails the job.
         type: boolean
         default: false
       ci-tools-directory:
@@ -74,18 +74,39 @@ jobs:
         run: |
           if [ -n "$TAG" ]; then
             tag=$TAG
+            from='the tag input'
           elif [ "$GITHUB_REF_TYPE" = tag ]; then
             tag=$GITHUB_REF_NAME
+            from='the tag that started the run'
           elif [ "$DRY_RUN" = true ]; then
             # No tag yet: ask whether the version on this commit could be released.
+            if [ ! -f "$PUBSPEC" ]; then
+              echo "::error::A dry run without a tag reads the version of $PUBSPEC, and the repository has no such file. working-directory is counted from the root of the repository."
+              exit 1
+            fi
             version=$(sed -n 's/^version:[[:space:]]*//p' "$PUBSPEC" | head -n 1 | tr -d "\"'")
             version=${version%%[[:space:]]*}
-            tag="v${version%%+*}"
+            version=${version%%+*}
+            if [ -z "$version" ]; then
+              echo "::error::A dry run without a tag reads the version of $PUBSPEC, and it has none. Give the pubspec a version, or pass a tag."
+              exit 1
+            fi
+            tag="v$version"
+            from="the version in $PUBSPEC"
           else
             echo "::error::Not started by a tag and no tag input given."
             exit 1
           fi
+          # One line in, one line out: a tag with a line break would write a
+          # second output of its own choosing.
+          case $tag in
+            *$'\n'* | *$'\r'*)
+              echo "::error::The tag has a line break in it."
+              exit 1
+              ;;
+          esac
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Tag $tag, from $from."
 
       # Fails in seconds, before anything is built, and lists every problem.
       - name: Check tag, pubspec version and changelog
