@@ -153,6 +153,108 @@ void main() {
       expect(check('4.0.0').upToDate, isTrue);
     });
 
+    test('ahead says whether the numbers are higher than the stable', () {
+      const ahead = {
+        '3.52.0-0.2.pre': true,
+        '3.50.4': true,
+        '3.51.0': true,
+        '4.0.0': true,
+        'v3.50.4': true,
+        '3.50.3': false,
+        'v3.50.3': false,
+        '3.50.3-0.1.pre': false,
+        '3.50.3+hotfix.1': false,
+        '3.50.2': false,
+        '3.47.9': false,
+        '2.99.99': false,
+      };
+      for (final entry in ahead.entries) {
+        expect(check(entry.key).ahead, entry.value, reason: entry.key);
+      }
+    });
+
+    test('a pin ahead of the stable is not called the newest stable', () {
+      const lines = {
+        '3.52.0-0.2.pre':
+            'Flutter 3.52.0-0.2.pre is newer than the newest stable, 3.50.3.',
+        '3.50.4': 'Flutter 3.50.4 is newer than the newest stable, 3.50.3.',
+        'v4.0.0': 'Flutter v4.0.0 is newer than the newest stable, 3.50.3.',
+      };
+      for (final entry in lines.entries) {
+        final result = check(entry.key);
+        expect(result.upToDate, isTrue, reason: entry.key);
+        expect(result.summary, entry.value);
+        expect(result.report, '${entry.value}\n');
+      }
+    });
+
+    test('the same numbers with a part after them are named as that', () {
+      const lines = {
+        '3.50.3-0.1.pre':
+            'Flutter 3.50.3-0.1.pre has the numbers of the newest stable, '
+            '3.50.3.',
+        '3.50.3+hotfix.1':
+            'Flutter 3.50.3+hotfix.1 has the numbers of the newest stable, '
+            '3.50.3.',
+        'v3.50.3-rc.1+build.5':
+            'Flutter v3.50.3-rc.1+build.5 has the numbers of the newest '
+            'stable, 3.50.3.',
+      };
+      for (final entry in lines.entries) {
+        final result = check(entry.key);
+        expect(result.upToDate, isTrue, reason: entry.key);
+        expect(result.summary, entry.value);
+        expect(result.report, '${entry.value}\n');
+      }
+    });
+
+    test('a v in front does not change what the line says', () {
+      expect(check('v3.50.3').summary, 'Flutter v3.50.3 is the newest stable.');
+      expect(
+        check(' 3.50.3\n').summary,
+        'Flutter 3.50.3 is the newest stable.',
+      );
+    });
+
+    test('a list whose stable is written with a v is compared without it', () {
+      final list = releases([release('v3.50.3')]);
+      final same = checkFlutter(pinned: '3.50.3', releasesJson: list);
+      expect(same.summary, 'Flutter 3.50.3 is the newest stable.');
+      final ahead = checkFlutter(pinned: '3.50.4', releasesJson: list);
+      expect(
+        ahead.summary,
+        'Flutter 3.50.4 is newer than the newest stable, 3.50.3.',
+      );
+    });
+
+    test('a pin the list does not have yet is ahead, not the newest', () {
+      // The list of the day before a release: its stable is still 3.50.2.
+      final list = releases([
+        release('3.50.2'),
+        release('3.47.9'),
+      ], stable: 'hash-stable-3.50.2');
+      final result = checkFlutter(
+        pinned: '3.50.3',
+        releasesJson: list,
+        versionFile: '.flutter-version',
+      );
+      expect(result.gap, FlutterGap.none);
+      expect(result.ahead, isTrue);
+      expect(
+        result.summary,
+        'Flutter 3.50.3 is newer than the newest stable, 3.50.2.',
+      );
+    });
+
+    test('behind is never ahead', () {
+      for (final pinned in const ['3.50.2', '3.47.9', '2.10.5']) {
+        final result = check(pinned);
+        expect(result.upToDate, isFalse, reason: pinned);
+        expect(result.ahead, isFalse, reason: pinned);
+        expect(result.summary, 'Flutter 3.50.3 is out (pinned: $pinned)');
+      }
+    });
+
     test('accepts a v and surrounding space', () {
       final result = check(' v3.50.2\n');
       expect(result.gap, FlutterGap.patch);
@@ -314,7 +416,12 @@ void main() {
     });
 
     test('the summary is one line for every pinned version it takes', () {
-      for (final pinned in const ['3.50.2', ' v3.50.2\n', '3.52.0-0.2.pre']) {
+      for (final pinned in const [
+        '3.50.2',
+        ' v3.50.2\n',
+        '3.52.0-0.2.pre',
+        '3.50.3-0.1.pre',
+      ]) {
         expect(check(pinned).summary, isNot(contains('\n')));
       }
     });
