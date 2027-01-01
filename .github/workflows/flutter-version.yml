@@ -162,7 +162,11 @@ jobs:
           TITLE: ${{ steps.check.outputs.title }}
         run: |
           titles=$(gh issue list --state all --limit 1000 --json title --jq '.[].title')
-          if printf '%s\n' "$titles" | grep -Fxq -- "$TITLE"; then
+          # The list is handed to grep as its input, not through a pipe:
+          # grep stops reading at the first line that is the title, and with
+          # `pipefail` a writer cut off in the middle of a long list made
+          # the answer "not found" and a second issue.
+          if grep -Fxq -- "$TITLE" <<< "$titles"; then
             echo "An issue with this title exists already, nothing to open."
             exit 0
           fi

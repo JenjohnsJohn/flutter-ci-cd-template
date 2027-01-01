@@ -100,6 +100,8 @@ as dry runs, so a change to a reusable workflow is tried on the example before i
   `workflow_compare_version_test.dart` puts a stand-in for `dart` on the PATH and looks at what
   the step hands to it, `workflow_compare_version_tool_test.dart` runs the step with the tool
   itself. A change to what `check_flutter` prints or to its exit codes shows in the second one.
+  "Open the issue" has `workflow_open_issue_test.dart`, with a stand-in for `gh` that writes
+  down how it was called and prints the titles the test gives it: nothing is sent to GitHub.
 - **Actions are named by their major version tag**, as the ones in use are. SECURITY.md says why
   that is the choice here and what a stricter repository does instead.
 
