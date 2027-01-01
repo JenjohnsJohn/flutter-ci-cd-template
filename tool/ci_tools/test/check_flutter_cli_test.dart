@@ -191,7 +191,42 @@ void main() {
     final result = run(['--pinned', '3.52.0-0.2.pre', releases]);
 
     expect(result.exitCode, 0, reason: '${result.stderr}');
-    expect(result.stdout, 'Flutter 3.52.0-0.2.pre is the newest stable.\n');
+    expect(
+      result.stdout,
+      'Flutter 3.52.0-0.2.pre is newer than the newest stable, 3.50.3.\n',
+    );
+  });
+
+  test('a pin ahead of the stable: exit code 0 and the line in the report', () {
+    final versionFile = '${temp.path}/.flutter-version';
+    File(versionFile).writeAsStringSync('3.50.4\n');
+    final report = '${temp.path}/report.md';
+    final summary = '${temp.path}/summary.md';
+    File(summary).writeAsStringSync('');
+
+    final result = run([
+      '--version-file',
+      versionFile,
+      '--report',
+      report,
+      releases,
+    ], summary: summary);
+
+    const line = 'Flutter 3.50.4 is newer than the newest stable, 3.50.3.';
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(result.stdout, '$line\n');
+    expect(File(report).readAsStringSync(), '$line\n');
+    expect(File(summary).readAsStringSync(), '### Flutter version\n\n$line\n');
+  });
+
+  test('the numbers of the stable with a part after them: exit code 0', () {
+    final result = run(['--pinned', '3.50.3-0.1.pre', releases]);
+
+    expect(result.exitCode, 0, reason: '${result.stderr}');
+    expect(
+      result.stdout,
+      'Flutter 3.50.3-0.1.pre has the numbers of the newest stable, 3.50.3.\n',
+    );
   });
 
   test('space and a line end around --pinned do not count', () {
