@@ -63,10 +63,27 @@ final class FlutterCheck {
   /// Whether there is nothing to do.
   bool get upToDate => gap == FlutterGap.none;
 
+  /// Whether the numbers of [pinned] are higher than those of [latest]: a
+  /// beta, or a stable release the list does not have yet.
+  bool get ahead => _compare(pinned, latest.version) > 0;
+
   /// One line for the log and for the title of an issue.
-  String get summary => upToDate
-      ? 'Flutter $pinned is the newest stable.'
-      : 'Flutter ${latest.version} is out (pinned: $pinned)';
+  ///
+  /// With nothing to do the line says which of three things is the case:
+  /// [pinned] is the newest stable, it is [ahead] of it, or it has the same
+  /// three numbers and something after them (`3.50.3-0.1.pre`).
+  String get summary {
+    if (!upToDate) return 'Flutter ${latest.version} is out (pinned: $pinned)';
+    if (ahead) {
+      return 'Flutter $pinned is newer than the newest stable, '
+          '${latest.version}.';
+    }
+    if (pinned.replaceFirst(_leadingV, '') != latest.version) {
+      return 'Flutter $pinned has the numbers of the newest stable, '
+          '${latest.version}.';
+    }
+    return 'Flutter $pinned is the newest stable.';
+  }
 
   /// A few lines of Markdown for the body of an issue or a run summary.
   String get report {
@@ -99,6 +116,7 @@ final class FlutterCheck {
 }
 
 final _numbers = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)');
+final _leadingV = RegExp('^v');
 final _space = RegExp(r'\s');
 
 // What may follow the three numbers of a pinned version: a part that starts
@@ -165,7 +183,7 @@ FlutterRelease latestStable(String releasesJson) {
   final dart = entry['dart_sdk_version'];
   final date = entry['release_date'];
   return FlutterRelease(
-    version: (entry['version']! as String).replaceFirst(RegExp('^v'), ''),
+    version: (entry['version']! as String).replaceFirst(_leadingV, ''),
     // "3.15.0 (build 3.15.0-235.1.beta)" on prereleases: keep the number.
     dartVersion: dart is String ? dart.split(' ').first : '',
     date: date is String && date.length >= 10 ? date.substring(0, 10) : '',
