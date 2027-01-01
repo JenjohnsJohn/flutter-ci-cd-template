@@ -109,6 +109,29 @@ jobs:
           else
             pinned=(--version-file "$VERSION_FILE")
           fi
+          # The tool is a folder of the calling repository. When it is not
+          # where the input says, `dart pub get` only reports a directory
+          # that does not exist, so the step names the input to look at.
+          case $CI_TOOLS in
+            *[![:space:]]*) ;;
+            *)
+              echo "::error::ci-tools-directory is empty or nothing but spaces. Give it the folder that holds the tool, or take the input out and tool/ci_tools is read."
+              exit 1
+              ;;
+          esac
+          if [ ! -f "$CI_TOOLS/bin/check_flutter.dart" ]; then
+            case $CI_TOOLS in
+              # Not printed: what stands behind a line end would be read as
+              # a line of its own.
+              *$'\n'* | *$'\r'*)
+                echo "::error::ci-tools-directory has a line end in it. Give it one path, such as tool/ci_tools."
+                ;;
+              *)
+                echo "::error::ci-tools-directory names $CI_TOOLS, and the repository has no bin/check_flutter.dart there. Copy tool/ci_tools of the template into the repository, or give the input the folder it is in. The path is counted from the root of the repository."
+                ;;
+            esac
+            exit 1
+          fi
           dart pub get --directory "$CI_TOOLS"
           status=0
           title=$(dart run "$CI_TOOLS/bin/check_flutter.dart" \

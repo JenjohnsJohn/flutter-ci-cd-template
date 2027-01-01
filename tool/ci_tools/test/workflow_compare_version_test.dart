@@ -16,6 +16,10 @@ import 'workflow_step.dart';
 /// to `check_flutter` and what it makes of the answer; the tool itself has
 /// its own tests in check_flutter_cli_test.dart.
 ///
+/// The temporary folder stands for the calling repository. It has an empty
+/// `tool/ci_tools/bin/check_flutter.dart`, because the step looks for that
+/// file before it starts anything.
+///
 /// The script is taken out of the workflow file, so the test runs what a
 /// caller gets. It is skipped where the workflow is not two folders up, as
 /// in a repository that keeps `ci_tools` somewhere else.
@@ -36,6 +40,9 @@ void main() {
     output = File('${temp.path}/github_output')..createSync();
     calls = File('${temp.path}/calls');
     Directory('${temp.path}/bin').createSync();
+    File(
+      '${temp.path}/tool/ci_tools/bin/check_flutter.dart',
+    ).createSync(recursive: true);
     final dart = File('${temp.path}/bin/dart')
       ..writeAsStringSync(r'''
 #!/bin/bash
@@ -55,6 +62,7 @@ exit "$STAND_IN_STATUS"
   ProcessResult run({
     String pinned = '',
     String versionFile = '.flutter-version',
+    String ciTools = 'tool/ci_tools',
     String title = 'Flutter 3.50.3 is the newest stable.',
     int status = 0,
     int pubStatus = 0,
@@ -67,7 +75,7 @@ exit "$STAND_IN_STATUS"
         'PATH': '${temp.path}/bin:/usr/bin:/bin',
         'PINNED': pinned,
         'VERSION_FILE': versionFile,
-        'CI_TOOLS': 'tool/ci_tools',
+        'CI_TOOLS': ciTools,
         'RUNNER_TEMP': '/runner',
         'GITHUB_OUTPUT': output.path,
         'STAND_IN_CALLS': calls.path,
@@ -98,6 +106,21 @@ exit "$STAND_IN_STATUS"
   const notOneWord =
       '::error::flutter-version must be one version such as 3.50.3, '
       'without a space or a line end inside it.\n';
+
+  const noFolder =
+      '::error::ci-tools-directory is empty or nothing but spaces. Give it '
+      'the folder that holds the tool, or take the input out and '
+      'tool/ci_tools is read.\n';
+
+  const lineEnd =
+      '::error::ci-tools-directory has a line end in it. Give it one path, '
+      'such as tool/ci_tools.\n';
+
+  String noTool(String folder) =>
+      '::error::ci-tools-directory names $folder, and the repository has no '
+      'bin/check_flutter.dart there. Copy tool/ci_tools of the template into '
+      'the repository, or give the input the folder it is in. The path is '
+      'counted from the root of the repository.\n';
 
   group('Compare the pinned version with the newest stable', () {
     test('the step is in the workflow, after the download', () {
@@ -213,6 +236,115 @@ exit "$STAND_IN_STATUS"
         expect(result.exitCode, 0, reason: '${result.stderr}');
         expect(marker.existsSync(), isFalse);
         expect(called().last, tool('[--pinned][\$(touch\${IFS}marker)]'));
+      });
+    });
+
+    group('the folder of the tool', () {
+      void expectNothingStarted(ProcessResult result, String message) {
+        expect(result.exitCode, 1);
+        expect(result.stdout, message);
+        expect(result.stderr, isEmpty);
+        expect(called(), isEmpty);
+        expect(outputs(), isEmpty);
+      }
+
+      test('that the caller named is where the tool is run from', () {
+        File(
+          '${temp.path}/tooling/ci/bin/check_flutter.dart',
+        ).createSync(recursive: true);
+        final result = run(ciTools: 'tooling/ci');
+
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        expect(called(), [
+          '[pub][get][--directory][tooling/ci]',
+          '[run][tooling/ci/bin/check_flutter.dart]'
+              '[--version-file][.flutter-version]'
+              '[--report][/runner/flutter-report.md]'
+              '[/runner/flutter-releases.json]',
+        ]);
+      });
+
+      test('may have a slash behind it', () {
+        final result = run(ciTools: 'tool/ci_tools/');
+
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        expect(called().first, '[pub][get][--directory][tool/ci_tools/]');
+      });
+
+      test('may have a space in its name', () {
+        File(
+          '${temp.path}/ci tools/bin/check_flutter.dart',
+        ).createSync(recursive: true);
+        final result = run(ciTools: 'ci tools');
+
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        expect(called().first, '[pub][get][--directory][ci tools]');
+      });
+
+      test('that is not in the repository fails and names the input', () {
+        expectNothingStarted(run(ciTools: 'tools/ci'), noTool('tools/ci'));
+      });
+
+      test('that is there without the tool fails the same way', () {
+        Directory('${temp.path}/scripts/bin').createSync(recursive: true);
+        File('${temp.path}/scripts/pubspec.yaml').createSync();
+        File('${temp.path}/scripts/bin/check_coverage.dart').createSync();
+
+        expectNothingStarted(run(ciTools: 'scripts'), noTool('scripts'));
+      });
+
+      test('that is the root of a repository without the tool fails', () {
+        expectNothingStarted(run(ciTools: '.'), noTool('.'));
+      });
+
+      test('where check_flutter.dart is a folder fails', () {
+        Directory(
+          '${temp.path}/odd/bin/check_flutter.dart',
+        ).createSync(recursive: true);
+
+        expectNothingStarted(run(ciTools: 'odd'), noTool('odd'));
+      });
+
+      for (final entry in const {
+        'nothing': '',
+        'one space': ' ',
+        'spaces and a tab': '  \t ',
+        'a line end': '\n',
+        'a Windows line end': '\r\n',
+      }.entries) {
+        test('of ${entry.key} fails and does not look in the root', () {
+          // An empty folder would make the path /bin/check_flutter.dart.
+          expectNothingStarted(run(ciTools: entry.value), noFolder);
+        });
+      }
+
+      for (final entry in const {
+        'a second line': 'tools/ci\n::error::made up',
+        'a line that names an output': 'tools/ci\nup-to-date=true',
+        'a Windows line end inside': 'tools\r\nci',
+        'a line end behind it': 'tools/ci\n',
+      }.entries) {
+        test('with ${entry.key} fails without printing its text', () {
+          expectNothingStarted(run(ciTools: entry.value), lineEnd);
+        });
+      }
+
+      test('with a command in it is never run', () {
+        final marker = File('${temp.path}/marker');
+        final result = run(ciTools: '\$(touch marker)`touch marker`');
+
+        expect(result.exitCode, 1);
+        expect(marker.existsSync(), isFalse);
+        expect(result.stdout, noTool('\$(touch marker)`touch marker`'));
+        expect(called(), isEmpty);
+      });
+
+      test('is looked at after the flutter-version input', () {
+        final result = run(pinned: ' ', ciTools: 'tools/ci');
+
+        expect(result.exitCode, 1);
+        expect(result.stdout, onlySpaces);
+        expect(called(), isEmpty);
       });
     });
 
