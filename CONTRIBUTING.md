@@ -96,6 +96,10 @@ as dry runs, so a change to a reusable workflow is tried on the example before i
   cut a step out of a workflow are in `tool/ci_tools/test/workflow_step.dart`; they count on the
   layout the workflows have (a step starts with six spaces and a dash, the script stands below
   `run: |`). A step that only calls a tool is tested through the tool.
+  "Compare the pinned version with the newest stable" of `flutter-version.yml` has two files:
+  `workflow_compare_version_test.dart` puts a stand-in for `dart` on the PATH and looks at what
+  the step hands to it, `workflow_compare_version_tool_test.dart` runs the step with the tool
+  itself. A change to what `check_flutter` prints or to its exit codes shows in the second one.
 - **Actions are named by their major version tag**, as the ones in use are. SECURITY.md says why
   that is the choice here and what a stricter repository does instead.
 
