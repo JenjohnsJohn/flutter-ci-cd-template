@@ -390,6 +390,8 @@ jobs:
 
 The step runs before the dependencies are installed, so a forgotten key fails the pull request in the first seconds. This repository does it for the two files in `example/config` and the code in `example/lib`.
 
+The three lists are split at spaces and line ends, and every name reaches the tool as it was written. A star is not filled in: `define-files: config/*.json` hands over that one name, and the step fails with `check_defines: config/*.json does not exist` (exit code `2`). Name the files one by one, so a new flavour is compared once somebody adds its file to the list. The script of the step is run by `tool/ci_tools/test/workflow_tool_steps_test.dart`, with a stand-in for `dart` that writes down where it was called and with what.
+
 ### The keys the code asks for
 
 Files that agree with each other can still disagree with the code. `String.fromEnvironment('API_URI')` with a typing mistake in the name builds, and every flavour runs with the default value. With `--source` the tool also reads the Dart code and compares its calls of `String.fromEnvironment`, `int.fromEnvironment`, `bool.fromEnvironment` and `bool.hasEnvironment` with the files:
