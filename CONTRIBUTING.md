@@ -96,6 +96,10 @@ as dry runs, so a change to a reusable workflow is tried on the example before i
   cut a step out of a workflow are in `tool/ci_tools/test/workflow_step.dart`; they count on the
   layout the workflows have (a step starts with six spaces and a dash, the script stands below
   `run: |`). A step that only calls a tool is tested through the tool.
+  "Check define files" and "Check translations" of `flutter-checks.yml` build the arguments of
+  their tool from the inputs and change the folder before they start it. They have
+  `workflow_tool_steps_test.dart`: a stand-in for `dart` on the PATH writes down the folder it
+  was called in and its arguments, so a test there says what a new input hands to the tool.
   "Compare the pinned version with the newest stable" of `flutter-version.yml` has two files:
   `workflow_compare_version_test.dart` puts a stand-in for `dart` on the PATH and looks at what
   the step hands to it, `workflow_compare_version_tool_test.dart` runs the step with the tool
